@@ -1,5 +1,5 @@
-import { createContext, useContext, useState } from 'react'
-import { propsAt, subtree } from './anim'
+import { createContext, useContext, useRef, useState } from 'react'
+import { EASE_BEZ, propsAt, subtree } from './anim'
 import { applyProps, changeFps, mapEl, removeTree, toggleKey } from './edit'
 import { MORPHABLE, morphInto } from './morph'
 import { EFFECTS, applyEffect } from './effects'
@@ -16,6 +16,8 @@ interface Props {
   onGroup: () => void
   onUngroup: () => void
   onDuplicate: () => void
+  onCopyAnim: () => void
+  onPasteAnim?: () => void
   autoKey: boolean
   commit: (p: Project) => void
   checkpoint: () => void
@@ -96,6 +98,7 @@ export default function Properties(p: Props) {
         <button className="btn btn-primary w-full" disabled={!sameParent} onClick={p.onGroup}>Agrupar (Ctrl+G)</button>
         {!sameParent && <p className="text-[11px] text-amber-300">Solo se pueden agrupar capas que estén al mismo nivel (todas sueltas o todas dentro del mismo grupo).</p>}
         <EffectsBox {...p} />
+        {p.onPasteAnim && <button className="btn text-xs w-full" onClick={p.onPasteAnim}>Pegar animación en todas (desde el cuadro {frame})</button>}
         {els.length === 2 && sameParent && (() => {
           const [lo, hi] = [...els].sort((a, b) => project.elements.indexOf(a) - project.elements.indexOf(b))
           return (
@@ -127,23 +130,22 @@ export default function Properties(p: Props) {
   const setEl = (fn: (e: El) => El) => commit(mapEl(project, el.id, fn))
 
   const keyEl = selKey && selKey.id === el.id ? selKey : null
-  const keyEase = keyEl ? (() => {
+  const keyKf = keyEl ? (() => {
     const tracks = (keyEl.prop ? [keyEl.prop] : Object.keys(el.tracks)) as AnimProp[]
-    for (const t of tracks) { const k = el.tracks[t]?.find(kf => kf.frame === keyEl.frame); if (k) return k.ease }
+    for (const t of tracks) { const k = el.tracks[t]?.find(kf => kf.frame === keyEl.frame); if (k) return k }
     return null
   })() : null
+  const keyEase = keyKf?.ease ?? null
 
-  const setEase = (ease: Ease) => {
-    if (!keyEl) return
-    setEl(e => {
-      const tracks = { ...e.tracks }
-      for (const t of Object.keys(tracks) as AnimProp[]) {
-        if (keyEl.prop && t !== keyEl.prop) continue
-        tracks[t] = tracks[t]!.map(kf => (kf.frame === keyEl.frame ? { ...kf, ease } : kf))
-      }
-      return { ...e, tracks }
-    })
-  }
+  const withEase = (ease: Ease, bez?: [number, number, number, number]) => mapEl(project, el.id, e => {
+    const tracks = { ...e.tracks }
+    for (const t of Object.keys(tracks) as AnimProp[]) {
+      if (keyEl!.prop && t !== keyEl!.prop) continue
+      tracks[t] = tracks[t]!.map(kf => (kf.frame === keyEl!.frame ? { ...kf, ease, bez } : kf))
+    }
+    return { ...e, tracks }
+  })
+  const setEase = (ease: Ease) => { if (keyEl) commit(withEase(ease, ease === 'custom' ? (keyKf?.bez ?? [0.65, 0, 0.35, 1]) : undefined)) }
 
   // Orden de capas entre hermanas (mismo grupo); cada una se mueve con todo lo que contiene
   const sibs = project.elements.filter(e => e.parent === el.parent)
@@ -186,7 +188,15 @@ export default function Properties(p: Props) {
           <label className="text-xs text-neutral-400">Curva hasta la siguiente clave</label>
           <select className="w-full" value={keyEase} onChange={e => setEase(e.target.value as Ease)}>
             {EASES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            <option value="custom">Curva propia (editada a mano)</option>
           </select>
+          {keyEase !== 'hold' && (
+            <CurveEditor
+              bez={keyEase === 'custom' ? (keyKf?.bez ?? [0.65, 0, 0.35, 1]) : EASE_BEZ[keyEase as keyof typeof EASE_BEZ]}
+              onStart={p.checkpoint}
+              onChange={b => p.live(withEase('custom', b))}
+            />
+          )}
           <div className="text-[11px] text-neutral-500">Supr borra esta clave. Arrástrela en la línea de tiempo para moverla.</div>
         </div>
       )}
@@ -209,6 +219,10 @@ export default function Properties(p: Props) {
         <Row label="Rotación" k={['rotation']}><Num value={cur.rotation} onChange={v => set({ rotation: v })} suffix="°" /></Row>
         <Row label="Opacidad" k={['opacity']}><Num value={cur.opacity * 100} min={0} max={100} onChange={v => set({ opacity: v / 100 })} suffix="%" /></Row>
         <button className="btn text-xs w-full" onClick={() => commit(toggleKey(project, el.id, ['x', 'y', 'w', 'h', 'rotation', 'opacity'], frame))} title="K">◆ Clave de todo lo de arriba (K)</button>
+        <div className="flex gap-1">
+          <button className="btn text-xs flex-1" disabled={!Object.keys(el.tracks).length} onClick={p.onCopyAnim} title="Ctrl+Shift+C">Copiar animación</button>
+          <button className="btn text-xs flex-1" disabled={!p.onPasteAnim} onClick={p.onPasteAnim} title="Ctrl+Shift+V: desde el cuadro actual">Pegar animación</button>
+        </div>
         <label className="text-xs flex items-center gap-1" title="Con 3 o más claves de posición, el movimiento pasa en curva suave por ellas en lugar de ir en línea recta">
           <input type="checkbox" checked={!!el.curve} onChange={e => setEl(x => ({ ...x, curve: e.target.checked }))} />Recorrido curvo (pasa suave por las claves)
         </label>
@@ -224,6 +238,28 @@ export default function Properties(p: Props) {
                 {el.type !== 'text' && <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={!!el.noFill} onChange={e => setEl(x => ({ ...x, noFill: e.target.checked }))} />sin relleno</label>}
               </div>
             </Row>
+          )}
+          {hasFill && !el.noFill && (
+            <div className="grid grid-cols-[72px_1fr] items-center gap-1">
+              <span className="text-neutral-400 text-xs">Tipo</span>
+              <div className="flex items-center gap-1">
+                <select className="flex-1" value={el.gradient?.type ?? 'solid'} onChange={e => {
+                  const v = e.target.value
+                  setEl(x => ({ ...x, gradient: v === 'solid' ? undefined : { type: v as 'linear' | 'radial', c2: x.gradient?.c2 ?? '#1e3a8a', angle: x.gradient?.angle ?? 90 } }))
+                }}>
+                  <option value="solid">Color sólido</option>
+                  <option value="linear">Degradado lineal</option>
+                  <option value="radial">Degradado radial</option>
+                </select>
+                {el.gradient && <input type="color" title="Segundo color" value={el.gradient.c2} onChange={e => setEl(x => ({ ...x, gradient: { ...x.gradient!, c2: e.target.value } }))} />}
+              </div>
+            </div>
+          )}
+          {el.gradient?.type === 'linear' && !el.noFill && (
+            <div className="grid grid-cols-[72px_1fr] items-center gap-1">
+              <span className="text-neutral-400 text-xs">Dirección</span>
+              <Num value={el.gradient.angle} step={15} suffix="°" onChange={v => setEl(x => ({ ...x, gradient: { ...x.gradient!, angle: v } }))} />
+            </div>
           )}
           {hasStroke && <Row label="Borde" k={['stroke']}><input type="color" value={String(cur.stroke)} onChange={e => set({ stroke: e.target.value })} /></Row>}
           {hasStroke && <Row label="Grosor" k={['strokeWidth']}><Num value={cur.strokeWidth} min={0} onChange={v => set({ strokeWidth: v })} /></Row>}
@@ -449,6 +485,52 @@ function EffectsBox(p: Props) {
         {many && <><span className="text-xs text-neutral-400">Una tras otra, cada</span><Num value={stagger} min={0} step={0.1} suffix="s" onChange={setStagger} /></>}
       </div>
       <button className="btn w-full bg-emerald-700 hover:bg-emerald-600" onClick={apply}>Aplicar desde el cuadro {frame}</button>
+    </div>
+  )
+}
+
+/**
+ * Gráfica de la curva entre dos claves: horizontal = tiempo, vertical = cuánto avanzó.
+ * Se arrastran los dos puntos de control, como en el editor de curvas de DaVinci.
+ */
+function CurveEditor({ bez, onChange, onStart }: { bez: [number, number, number, number]; onChange: (b: [number, number, number, number]) => void; onStart: () => void }) {
+  const W = 220, H = 150, pad = 30
+  const sx = (x: number) => x * W
+  const sy = (y: number) => pad + (1 - y) * (H - pad * 2)
+  const ref = useRef<SVGSVGElement>(null)
+  const drag = useRef<0 | 1 | null>(null)
+  const [x1, y1, x2, y2] = bez
+  const move = (e: React.PointerEvent) => {
+    if (drag.current === null) return
+    const r = ref.current!.getBoundingClientRect()
+    const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))
+    const y = Math.min(1.6, Math.max(-0.6, 1 - ((((e.clientY - r.top) / r.height) * H) - pad) / (H - pad * 2)))
+    const rx = Math.round(x * 100) / 100, ry = Math.round(y * 100) / 100
+    onChange(drag.current === 0 ? [rx, ry, x2, y2] : [x1, y1, rx, ry])
+  }
+  const presets: [string, [number, number, number, number]][] = [
+    ['Rebote al final', [0.3, 1.45, 0.6, 1]], ['Toma impulso', [0.4, -0.45, 0.6, 1]], ['Muy suave', [0.8, 0, 0.2, 1]], ['Arranque brusco', [0, 0.9, 0.3, 1]],
+  ]
+  return (
+    <div className="space-y-1">
+      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="w-full bg-neutral-900 rounded touch-none" onPointerMove={move} onPointerUp={() => (drag.current = null)} onPointerLeave={() => (drag.current = null)}>
+        <rect x={0} y={sy(1)} width={W} height={sy(0) - sy(1)} fill="#ffffff08" />
+        <line x1={0} y1={sy(0)} x2={W} y2={sy(0)} stroke="#555" strokeDasharray="3 3" />
+        <line x1={0} y1={sy(1)} x2={W} y2={sy(1)} stroke="#555" strokeDasharray="3 3" />
+        <path d={`M${sx(0)} ${sy(0)} C${sx(x1)} ${sy(y1)} ${sx(x2)} ${sy(y2)} ${sx(1)} ${sy(1)}`} fill="none" stroke="#fbbf24" strokeWidth={2.5} />
+        <line x1={sx(0)} y1={sy(0)} x2={sx(x1)} y2={sy(y1)} stroke="#a3a3a3" />
+        <line x1={sx(1)} y1={sy(1)} x2={sx(x2)} y2={sy(y2)} stroke="#a3a3a3" />
+        {[[x1, y1], [x2, y2]].map(([x, y], i) => (
+          <circle key={i} cx={sx(x)} cy={sy(y)} r={7} fill="#fff" stroke="#f59e0b" strokeWidth={2} style={{ cursor: 'grab' }}
+            onPointerDown={e => { (e.currentTarget.ownerSVGElement as SVGSVGElement).setPointerCapture(e.pointerId); onStart(); drag.current = i as 0 | 1 }} />
+        ))}
+        <text x={4} y={sy(0) + 12} fontSize="9" fill="#888">inicio</text>
+        <text x={W - 4} y={sy(1) - 4} fontSize="9" fill="#888" textAnchor="end">llega</text>
+      </svg>
+      <div className="flex flex-wrap gap-1">
+        {presets.map(([l, b]) => <button key={l} className="btn text-[10px] px-1.5 py-0.5" onClick={() => { onStart(); onChange(b) }}>{l}</button>)}
+      </div>
+      <p className="text-[10px] text-neutral-500">Arrastre los puntos blancos. Si la curva sube rápido, arranca rápido; si pasa la línea de arriba, se pasa y regresa (rebote).</p>
     </div>
   )
 }

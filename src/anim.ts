@@ -3,12 +3,42 @@ import type { AnimProp, Base, Ease, El, Keyframe, Project } from './types'
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
 
-const easeFn: Record<Ease, (t: number) => number> = {
+const easeFn: Record<Exclude<Ease, 'custom'>, (t: number) => number> = {
   linear: t => t,
   easeIn: t => t * t * t,
   easeOut: t => 1 - Math.pow(1 - t, 3),
   easeInOut: t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
   hold: () => 0,
+}
+
+/** Curvas fijas aproximadas como Bézier, para empezar a editar desde ellas. */
+export const EASE_BEZ: Record<Exclude<Ease, 'custom' | 'hold'>, [number, number, number, number]> = {
+  linear: [0, 0, 1, 1], easeIn: [0.55, 0.05, 0.9, 0.3], easeOut: [0.1, 0.7, 0.45, 0.95], easeInOut: [0.65, 0, 0.35, 1],
+}
+
+/** cubic-bezier(x1, y1, x2, y2) evaluada en t (se busca la x por Newton y bisección). */
+export function bezier([x1, y1, x2, y2]: [number, number, number, number], t: number): number {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by
+  const X = (u: number) => ((ax * u + bx) * u + cx) * u
+  let u = t
+  for (let i = 0; i < 8; i++) {
+    const dx = (3 * ax * u + 2 * bx) * u + cx
+    const err = X(u) - t
+    if (Math.abs(err) < 1e-5) break
+    if (Math.abs(dx) < 1e-6) break
+    u -= err / dx
+  }
+  if (u < 0 || u > 1 || Math.abs(X(u) - t) > 1e-3) {
+    let lo = 0, hi = 1; u = t
+    for (let i = 0; i < 30; i++) { if (X(u) < t) lo = u; else hi = u; u = (lo + hi) / 2 }
+  }
+  return ((ay * u + by) * u + cy) * u
+}
+
+export function easeOf(k: Keyframe, t: number): number {
+  if (k.ease === 'custom') return bezier(k.bez ?? [0.65, 0, 0.35, 1], t)
+  return easeFn[k.ease](t)
 }
 
 function hexToRgb(c: string): [number, number, number] | null {
@@ -34,7 +64,7 @@ export function sampleTrack(kfs: Keyframe[], frame: number): number | string {
   for (let i = 0; i < kfs.length - 1; i++) {
     const a = kfs[i], b = kfs[i + 1]
     if (frame >= a.frame && frame < b.frame) {
-      const t = easeFn[a.ease]((frame - a.frame) / (b.frame - a.frame))
+      const t = easeOf(a, (frame - a.frame) / (b.frame - a.frame))
       return lerpValue(a.value, b.value, t)
     }
   }
@@ -62,7 +92,7 @@ function sampleShape(kfs: Keyframe[], frame: number): string {
   if (frame >= last.frame) return String(last.value)
   for (let i = 0; i < kfs.length - 1; i++) {
     const a = kfs[i], b = kfs[i + 1]
-    if (frame >= a.frame && frame < b.frame) return morph(String(a.value), String(b.value), easeFn[a.ease]((frame - a.frame) / (b.frame - a.frame)))
+    if (frame >= a.frame && frame < b.frame) return morph(String(a.value), String(b.value), easeOf(a, (frame - a.frame) / (b.frame - a.frame)))
   }
   return String(last.value)
 }
@@ -77,7 +107,7 @@ function curvePos(el: El, frame: number): [number, number] | null {
   const i = frames.findIndex((f, j) => frame >= f && frame < frames[j + 1])
   const P = [frames[Math.max(0, i - 1)], frames[i], frames[i + 1], frames[Math.min(frames.length - 1, i + 2)]].map(at)
   const k = (tx ?? ty)!.find(q => q.frame === frames[i]) ?? (ty ?? tx)!.find(q => q.frame === frames[i])
-  const t = easeFn[k?.ease ?? 'easeInOut']((frame - frames[i]) / (frames[i + 1] - frames[i]))
+  const t = easeOf(k ?? { frame: 0, value: 0, ease: 'easeInOut' }, (frame - frames[i]) / (frames[i + 1] - frames[i]))
   const cr = (p0: number, p1: number, p2: number, p3: number) =>
     0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t)
   return [cr(P[0][0], P[1][0], P[2][0], P[3][0]), cr(P[0][1], P[1][1], P[2][1], P[3][1])]
@@ -129,10 +159,23 @@ export function elementSVG(el: El, frame: number, all: El[] = [], asMaskShape = 
   if (!el.visible || frame < el.inFrame || frame > el.outFrame) return ''
   if (el.asMask && !asMaskShape) return ''
   const p = propsAt(el, frame)
-  const fill = el.noFill ? 'none' : p.fill
+  // Degradado: el primer color es el relleno (animable) y el segundo es fijo
+  let gradDef = ''
+  let fill = el.noFill ? 'none' : String(p.fill)
+  if (el.gradient && !el.noFill) {
+    const gid = `gr-${el.id}`
+    const stops = `<stop offset="0" stop-color="${esc(String(p.fill))}"/><stop offset="1" stop-color="${esc(el.gradient.c2)}"/>`
+    if (el.gradient.type === 'radial') gradDef = `<defs><radialGradient id="${gid}" cx="0.5" cy="0.5" r="0.6">${stops}</radialGradient></defs>`
+    else {
+      const a = (el.gradient.angle * Math.PI) / 180
+      const dx = Math.cos(a) / 2, dy = Math.sin(a) / 2
+      gradDef = `<defs><linearGradient id="${gid}" x1="${0.5 - dx}" y1="${0.5 - dy}" x2="${0.5 + dx}" y2="${0.5 + dy}">${stops}</linearGradient></defs>`
+    }
+    fill = `url(#${gid})`
+  }
   const draw = Math.max(0, Math.min(1, Number(p.draw)))
   const dash = draw < 1 ? ` pathLength="1" stroke-dasharray="1" stroke-dashoffset="${1 - draw}"` : ''
-  const paint = `fill="${esc(String(fill))}" stroke="${esc(String(p.stroke))}" stroke-width="${p.strokeWidth}"${dash}`
+  const paint = `fill="${fill.startsWith("url(") ? fill : esc(fill)}" stroke="${esc(String(p.stroke))}" stroke-width="${p.strokeWidth}"${dash}`
   const w = Math.max(1, p.w), h = Math.max(1, p.h)
   let body = ''
   switch (el.type) {
@@ -159,6 +202,7 @@ export function elementSVG(el: El, frame: number, all: El[] = [], asMaskShape = 
       break
     }
     case 'text': {
+      const tfill = el.gradient ? fill : esc(String(p.fill))
       const sx = w / (el.ow || w), sy = h / (el.oh || h)
       const fs = el.fontSize ?? 48
       // «Dibujado» en un texto = efecto máquina de escribir
@@ -168,7 +212,7 @@ export function elementSVG(el: El, frame: number, all: El[] = [], asMaskShape = 
       const allLines = (el.text ?? '').split('\n')
       const top = -((allLines.length - 1) * fs * 1.2) / 2
       const tspans = lines.map((l, i) => `<tspan x="0" y="${top + i * fs * 1.2}">${esc(l) || ' '}</tspan>`).join('')
-      body = `<g transform="scale(${sx} ${sy})"><text text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif" font-size="${fs}" font-weight="${el.fontWeight ?? 600}" fill="${esc(String(p.fill))}" stroke="${p.strokeWidth > 0 ? esc(String(p.stroke)) : 'none'}" stroke-width="${p.strokeWidth}" paint-order="stroke">${tspans}</text></g>`
+      body = `<g transform="scale(${sx} ${sy})"><text text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif" font-size="${fs}" font-weight="${el.fontWeight ?? 600}" fill="${tfill}" stroke="${p.strokeWidth > 0 ? esc(String(p.stroke)) : 'none'}" stroke-width="${p.strokeWidth}" paint-order="stroke">${tspans}</text></g>`
       break
     }
     case 'camera':
@@ -190,7 +234,7 @@ export function elementSVG(el: El, frame: number, all: El[] = [], asMaskShape = 
   if (blur > 0) fx.push(`blur(${blur}px)`)
   if (el.shadow) fx.push(`drop-shadow(${Math.max(4, p.w / 40)}px ${Math.max(4, p.h / 40)}px ${Math.max(6, p.w / 25)}px rgba(0,0,0,.35))`)
   const style = [fx.length ? `filter:${fx.join(' ')}` : '', el.blend && el.blend !== 'normal' ? `mix-blend-mode:${el.blend}` : ''].filter(Boolean).join(';')
-  const out = `<g data-id="${el.id}" transform="translate(${p.x} ${p.y}) rotate(${p.rotation})${flip}" opacity="${p.opacity}"${style ? ` style="${style}"` : ''}>${body}</g>`
+  const out = `<g data-id="${el.id}" transform="translate(${p.x} ${p.y}) rotate(${p.rotation})${flip}" opacity="${p.opacity}"${style ? ` style="${style}"` : ''}>${gradDef}${body}</g>`
   if (!el.maskId || asMaskShape) return out
   // Recorte: la forma de la otra capa (en el mismo espacio) decide qué se ve
   const m = all.find(e => e.id === el.maskId)

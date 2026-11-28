@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { elementSVG } from './anim'
-import type { El } from './types'
+import { TEMPLATES } from './templates'
+import type { El, Project } from './types'
 
 export interface Figura { id: string; nombre: string; grupo: string; svg: string; tema?: string }
 interface Indice { grupo: string; archivo: string; n: number; items: { id: string; nombre: string; tema: string }[] }
@@ -27,20 +28,23 @@ function mineThumb(els: El[]) {
     x1 = Math.max(x1, e.base.x + r); y1 = Math.max(y1, e.base.y + r)
   }
   const shown = els.map(e => ({ ...e, inFrame: 0, outFrame: 1e9, visible: true, parent: e.parent && ids.has(e.parent) ? e.parent : undefined }))
-  const body = shown.filter(e => !e.parent).map(e => elementSVG(e, els[0]?.inFrame ?? 0, shown)).join('')
+  // Se muestra como queda al final de su animación (si no, lo que aparece después saldría vacío)
+  const f = Math.max(0, ...els.flatMap(e => [e.inFrame, ...Object.values(e.tracks).flatMap(t => (t ?? []).map(k => k.frame))]))
+  const body = shown.filter(e => !e.parent).map(e => elementSVG(e, Math.min(f, 90), shown)).join('')
   return thumb(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}">${body}</svg>`)
 }
 
 interface Props {
   onAdd: (f: Figura, split: boolean) => void
   noText: boolean
+  project: Project
   setNoText: (b: boolean) => void
   onAddMine: (els: El[]) => void
   selectedTree: El[]
   say: (m: string) => void
 }
 
-export default function Library({ onAdd, onAddMine, selectedTree, say, noText, setNoText }: Props) {
+export default function Library({ onAdd, onAddMine, selectedTree, say, noText, setNoText, project }: Props) {
   const [figs, setFigs] = useState<Figura[] | null>(null)
   const [q, setQ] = useState('')
   const [split, setSplit] = useState(false)
@@ -107,6 +111,14 @@ export default function Library({ onAdd, onAddMine, selectedTree, say, noText, s
       <input className="w-full" placeholder="Buscar: célula, núcleo, microscopio…" value={q} onChange={e => setQ(e.target.value)} />
       <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={split} onChange={e => setSplit(e.target.checked)} />Separar cada parte en su propia capa</label>
       <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={noText} onChange={e => setNoText(e.target.checked)} />Quitar textos (solo el dibujo)</label>
+
+      <div className="space-y-1.5">
+        <span className="panel-title">Plantillas animadas</span>
+        <div className="grid grid-cols-3 gap-2">
+          {TEMPLATES.map(t => <Card key={t.id} src={mineThumb(t.make(project))} name={t.nombre} onClick={() => onAddMine(t.make(project))} />)}
+        </div>
+        <p className="text-[11px] text-neutral-500">Llegan ya animadas, como un grupo: muévalas, cámbieles colores o entre con doble clic a sus partes.</p>
+      </div>
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">

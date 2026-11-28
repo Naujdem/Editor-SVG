@@ -176,3 +176,40 @@ export function removeTree(p: Project, ids: string[]): Project {
   for (const id of ids) subtree(id, p.elements).forEach(e => gone.add(e.id))
   return { ...p, elements: p.elements.filter(e => !gone.has(e.id)) }
 }
+
+/** Animación copiada de una capa: claves con tiempo relativo a la primera. */
+export interface AnimClip { tracks: El['tracks']; start: number; ref: { x: number; y: number; w: number; h: number } }
+
+export function copyAnim(e: El): AnimClip | null {
+  const frames = Object.values(e.tracks).flatMap(t => t!.map(k => k.frame))
+  if (!frames.length) return null
+  const start = Math.min(...frames)
+  const c = propsAt(e, start)
+  return { tracks: structuredClone(e.tracks), start, ref: { x: c.x, y: c.y, w: c.w, h: c.h } }
+}
+
+/**
+ * Pega el movimiento en otra capa desde `frame`: la posición se aplica como desplazamiento
+ * desde donde está la capa y el tamaño en proporción a su tamaño; lo demás tal cual.
+ */
+export function pasteAnim(p: Project, id: string, clip: AnimClip, frame: number): Project {
+  return mapEl(p, id, e => {
+    const c = propsAt(e, frame)
+    const tracks = { ...e.tracks }
+    for (const [k, t] of Object.entries(clip.tracks) as [AnimProp, Keyframe[]][]) {
+      if (k === 'd' && e.type !== 'path') continue
+      const conv = (v: number | string): number | string => {
+        if (typeof v !== 'number') return v
+        if (k === 'x') return c.x + (v - clip.ref.x)
+        if (k === 'y') return c.y + (v - clip.ref.y)
+        if (k === 'w') return (v / (clip.ref.w || 1)) * c.w
+        if (k === 'h') return (v / (clip.ref.h || 1)) * c.h
+        return v
+      }
+      const moved = t.map(kf => ({ ...kf, frame: Math.min(p.frames - 1, kf.frame - clip.start + frame), value: conv(kf.value) }))
+      const last = moved[moved.length - 1].frame
+      tracks[k] = [...(tracks[k] ?? []).filter(kf => kf.frame < frame || kf.frame > last), ...moved].sort((a, b) => a.frame - b.frame)
+    }
+    return { ...e, tracks, outFrame: Math.max(e.outFrame, Math.min(p.frames - 1, frame + Math.max(...Object.values(clip.tracks).flatMap(t => t!.map(k => k.frame))) - clip.start)) }
+  })
+}

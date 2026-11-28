@@ -12,6 +12,8 @@ Editor de animaciones en SVG para hacer las animaciones de los videos de NaujCie
 - **Línea de tiempo por cuadros**: fotogramas clave (rombos) por elemento y por propiedad, arrastrables; curvas lineal, acelera, frena, suave y salto; cuadro de entrada y salida de cada capa.
 - Propiedades animables: posición, tamaño, rotación, opacidad, colores de relleno y borde, grosor y **«dibujado»** (el contorno se va trazando).
 - **Varias capas y grupos**: selección con Shift+clic o recuadro; grupos que se animan encima de la animación de cada parte (doble clic para entrar).
+- **Editor de curvas** por fotograma clave y **copiar/pegar animación** entre capas.
+- **Degradados**, **video de fondo** de referencia y **plantillas animadas** de ciencia (átomo, célula que se divide, molécula de agua, flecha con rótulo).
 - **Clave automática**: mover o cambiar algo fuera del cuadro inicial crea la clave sola.
 - **Trayectoria** editable en el lienzo y **marcadores** (M) para cuadrar con el audio.
 - **Recorridos curvos**, **transformar una figura en otra**, **efectos rápidos** (aparecer, latir, rebotar, salir…) y textos que se escriben solos.

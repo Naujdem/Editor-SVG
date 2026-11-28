@@ -47,4 +47,11 @@ Probado de punta a punta: estilos aislados, grupo animado con edición interna, 
 - Recorte (máscara): con 2 capas al mismo nivel, la de arriba pasa a `asMask` (no se ve) y la de abajo guarda `maskId`; opción invertir. Se dibuja con `<mask>` en el espacio del padre, así que la máscara se puede mover y animar para revelar. Seleccionada, la máscara se ve tenue en el lienzo. La sombra de una capa recortada también queda recortada.
 - La pista de audio acepta videos (MP4, MOV, WebM): se usa su audio.
 
+## 28 nov 2026 — curvas propias, degradados, video de fondo, plantillas
+- Copiar/pegar animación (`copyAnim`/`pasteAnim`, Ctrl+Shift+C / Ctrl+Shift+V): se pega desde el cuadro actual; la posición como desplazamiento y el tamaño en proporción a la capa destino. Con varias seleccionadas se pega en todas.
+- Editor de curvas: `ease: 'custom'` con `bez` (como cubic-bezier de CSS); gráfica con dos puntos arrastrables y atajos (rebote, toma impulso, muy suave, arranque brusco). Valores fuera de 0–1 permiten pasarse y regresar.
+- Degradados lineal y radial (`gradient`): el primer color es el relleno (animable), el segundo fijo.
+- Video de fondo: si la pista de audio es un video, se ve detrás del lienzo sincronizado (botón «🎬 Video de fondo»); solo de referencia, no se exporta.
+- Plantillas animadas (`templates.ts`): átomo con electrones, célula que se divide, molécula de agua que vibra y flecha que se dibuja con rótulo. Llegan como grupo editable.
+
 ## Ideas pendientes (en orden sugerido)

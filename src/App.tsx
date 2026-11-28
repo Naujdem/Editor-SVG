@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cloneTree, newElement, subtree } from './anim'
-import { deleteKeys, groupEls, mapEl, removeTree, toggleKey, ungroup } from './edit'
+import { copyAnim, deleteKeys, groupEls, mapEl, pasteAnim, removeTree, toggleKey, ungroup, type AnimClip } from './edit'
 import { exportFramePng, exportHtml, exportMp4, exportPngSequence } from './exporter'
 import { buildPrompt, extractSvg, importSvg, type PromptOpts } from './importSvg'
 import Library, { MIME, type Figura } from './Library'
@@ -68,6 +68,9 @@ export default function App() {
   const [noText, setNoText] = useState(false)
   const audioEl = useRef<HTMLAudioElement | null>(null)
   const clip = useRef<El[] | null>(null)
+  const animClip = useRef<AnimClip | null>(null)
+  const pastingAnim = useRef(false)
+  const [hasAnimClip, setHasAnimClip] = useState(false)
   const projRef = useRef(project)
   projRef.current = project
 
@@ -106,6 +109,21 @@ export default function App() {
       news.push(root.id)
     }
     commit({ ...p, elements: els }); setSelection(news)
+  }
+  const doCopyAnim = () => {
+    const p = projRef.current, s = p?.elements.find(e => e.id === selected)
+    if (!s) return
+    const c = copyAnim(s)
+    if (!c) { say('Esa capa no tiene animación para copiar.'); return }
+    animClip.current = c; setHasAnimClip(true)
+    say('Animación copiada. Seleccione otras capas, vaya al cuadro de inicio y péguela (Ctrl+Shift+V).')
+  }
+  const doPasteAnim = () => {
+    const p = projRef.current
+    if (!p || !animClip.current || !selection.length) return
+    let np = p
+    for (const id of selection) np = pasteAnim(np, id, animClip.current, frameRef.current)
+    commit(np); say('Animación pegada desde el cuadro ' + frameRef.current)
   }
   const doGroup = () => {
     const p = projRef.current
@@ -159,6 +177,15 @@ export default function App() {
     if (!audioBlob || !project) return
     computePeaks(audioBlob, project.fps).then(setPeaks).catch(() => say('No se pudo leer el audio de ese archivo. Pruebe con MP3, WAV o un MP4 normal.'))
   }, [audioBlob, project?.fps]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Si la pista es un video, se puede ver detrás del lienzo
+  const [refVideoUrl, setRefVideoUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!audioBlob || !audioBlob.type.startsWith('video/')) { setRefVideoUrl(null); return }
+    const u = URL.createObjectURL(audioBlob)
+    setRefVideoUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [audioBlob])
 
   // --- Reproducción ---
   const frameRef = useRef(frame)
@@ -344,6 +371,8 @@ export default function App() {
       else if (ctrl && e.key.toLowerCase() === 'd' && sel) { e.preventDefault(); duplicate(p, selection) }
       else if (ctrl && e.key.toLowerCase() === 'g') { e.preventDefault(); if (e.shiftKey) doUngroup(); else doGroup() }
       else if (ctrl && e.key.toLowerCase() === 'a') { e.preventDefault(); const parent = sel?.parent; setSelection(p.elements.filter(x => x.parent === parent && !x.locked).map(x => x.id)) }
+      else if (ctrl && e.shiftKey && e.key.toLowerCase() === 'c' && sel) { e.preventDefault(); doCopyAnim() }
+      else if (ctrl && e.shiftKey && e.key.toLowerCase() === 'v' && sel) { e.preventDefault(); pastingAnim.current = true; setTimeout(() => { pastingAnim.current = false }, 300); doPasteAnim() }
       else if (ctrl && e.key.toLowerCase() === 'c' && sel) clip.current = selection.flatMap(id => subtree(id, p.elements)).filter((x, i, a) => a.findIndex(y => y.id === x.id) === i).map(x => structuredClone(x))
       else if ((e.key === 'Delete' || e.key === 'Backspace') && selKey && sel && selKey.id === sel.id) {
         commit(mapEl(p, sel.id, x => deleteKeys(x, selKey.frame, selKey.prop))); setSelKey(null)
@@ -362,6 +391,7 @@ export default function App() {
       }
     }
     const onPaste = (e: ClipboardEvent) => {
+      if (pastingAnim.current) { pastingAnim.current = false; e.preventDefault(); return }
       const t = e.target as HTMLElement
       if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || dialog) return
       const p = projRef.current
@@ -452,6 +482,7 @@ export default function App() {
         </div>
 
         <Stage
+          refVideo={refVideoUrl && project.audio ? { url: refVideoUrl, offset: project.audio.offset } : null} playing={playing}
           project={project} frame={frame} selected={selected} selection={selection} setSelection={setSelection} tool={tool} autoKey={autoKey} onion={onion} style={style}
           setSelected={setSelected} setTool={setTool} checkpoint={checkpoint} live={live}
         />
@@ -464,9 +495,10 @@ export default function App() {
             ))}
           </div>
           <div className="flex-1 overflow-y-auto">
-          {panel === 'lib' ? <Library noText={noText} setNoText={setNoText} onAdd={(f, sp) => addFigura(f, sp)} onAddMine={els => addMine(els)} selectedTree={selection.flatMap(id => subtree(id, project.elements))} say={say} /> : <Properties
+          {panel === 'lib' ? <Library project={project} noText={noText} setNoText={setNoText} onAdd={(f, sp) => addFigura(f, sp)} onAddMine={els => addMine(els)} selectedTree={selection.flatMap(id => subtree(id, project.elements))} say={say} /> : <Properties
             key={selection.length > 1 ? 'varias' : sel?.id ?? 'proyecto'}
             project={project} frame={frame} selected={selected} setSelected={setSelected} selKey={selKey}
+            onCopyAnim={doCopyAnim} onPasteAnim={hasAnimClip ? doPasteAnim : undefined}
             selection={selection} onGroup={doGroup} onUngroup={doUngroup} onDuplicate={() => duplicate(project, selection)}
             autoKey={autoKey} commit={commit} checkpoint={checkpoint} live={live} style={style} setStyle={setStyle}
           />}

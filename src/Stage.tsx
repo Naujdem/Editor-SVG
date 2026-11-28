@@ -19,6 +19,9 @@ interface Props {
   setTool: (t: Tool) => void
   checkpoint: () => void
   live: (p: Project) => void
+  /** Video de la pista de audio, para verlo detrás como referencia (no se exporta). */
+  refVideo: { url: string; offset: number } | null
+  playing: boolean
 }
 
 type Drag =
@@ -90,6 +93,24 @@ export default function Stage(props: Props) {
   const [showPath, setShowPath] = useState(true)
   const [camView, setCamView] = useState(false)
   const [nodeEdit, setNodeEdit] = useState(false)
+  const [showRef, setShowRef] = useState(true)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const refOn = !!props.refVideo && showRef
+  // Mantener el video al mismo tiempo que la animación
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v || !refOn) return
+    const t = (frame - props.refVideo!.offset) / project.fps
+    if (t < 0 || (v.duration && t > v.duration)) { v.pause(); v.style.opacity = '0'; return }
+    v.style.opacity = '1'
+    if (props.playing) {
+      if (v.paused) { v.currentTime = t; v.play().catch(() => {}) }
+      else if (Math.abs(v.currentTime - t) > 0.2) v.currentTime = t
+    } else {
+      if (!v.paused) v.pause()
+      if (Math.abs(v.currentTime - t) > 0.5 / project.fps) v.currentTime = t
+    }
+  }, [frame, props.playing, refOn, props.refVideo, project.fps])
   const worldRef = useRef<SVGGElement>(null)
   const cam = cameraOf(project)
   const viewCam = camView && !!cam
@@ -403,6 +424,8 @@ export default function Stage(props: Props) {
   return (
     <div ref={wrapRef} className="relative flex-1 overflow-auto bg-neutral-950" onWheel={onWheel}>
       <div className="min-w-full min-h-full grid place-items-center p-5" style={{ width: project.width * scale + 40, height: project.height * scale + 40 }}>
+        <div className="relative" style={{ width: project.width * scale, height: project.height * scale }}>
+        {refOn && <video ref={videoRef} src={props.refVideo!.url} muted playsInline preload="auto" className="absolute inset-0 w-full h-full object-contain bg-black pointer-events-none" />}
         <svg
           data-stage
           ref={svgRef}
@@ -423,7 +446,7 @@ export default function Stage(props: Props) {
               <rect x={16 * ui} y={16 * ui} width={16 * ui} height={16 * ui} fill="#f5f5f5" />
             </pattern>
           </defs>
-          <rect width={project.width} height={project.height} fill={checker ? 'url(#checker)' : project.background!} />
+          <rect width={project.width} height={project.height} fill={checker ? 'url(#checker)' : project.background!} opacity={refOn ? 0 : 1} />
           <g ref={worldRef} transform={viewCam ? cameraTransform(project, frame) : undefined}>
           <g dangerouslySetInnerHTML={{ __html: scene }} />
           {penPreview && <path d={penPreview} fill="none" stroke={style.stroke === 'none' ? '#0f172a' : style.stroke} strokeWidth={Math.max(1, style.strokeWidth)} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />}
@@ -488,9 +511,11 @@ export default function Stage(props: Props) {
           })()}
           </g>
         </svg>
+        </div>
       </div>
       <div className="absolute right-3 bottom-3 flex items-center gap-1 bg-neutral-800/90 rounded px-2 py-1 text-xs">
         {selEl?.type === 'path' && <button className={`px-1.5 rounded mr-1 ${nodeEdit ? 'text-purple-400' : 'text-neutral-400'}`} onClick={() => setNodeEdit(!nodeEdit)} title="Mostrar los puntos del trazo para corregir la forma">✎ Nodos</button>}
+        {props.refVideo && <button className={`px-1.5 rounded mr-1 ${showRef ? 'text-emerald-400' : 'text-neutral-400'}`} onClick={() => setShowRef(!showRef)} title="Ver el video de la pista detrás del lienzo (solo de referencia: no se exporta)">🎬 Video de fondo</button>}
         {cam && <button className={`px-1.5 rounded mr-1 ${camView ? 'text-orange-400' : 'text-neutral-400'}`} onClick={() => setCamView(!camView)} title="Ver lo que graba la cámara (así se exporta)">🎥 {camView ? 'Vista de cámara' : 'Vista libre'}</button>}
         <button className={`px-1.5 rounded mr-1 ${showPath ? 'text-amber-300' : 'text-neutral-500'}`} onClick={() => setShowPath(!showPath)} title="Mostrar la trayectoria de la capa seleccionada">〰 Trayectoria</button>
         <button className="px-1 hover:text-white" onClick={() => setZoom(Math.max(0.05, scale / 1.25))}>−</button>

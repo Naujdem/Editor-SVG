@@ -1,6 +1,6 @@
 export type ElType = 'rect' | 'ellipse' | 'polygon' | 'line' | 'path' | 'text' | 'svg' | 'group' | 'camera'
 
-export type Ease = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'hold'
+export type Ease = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'hold' | 'custom'
 
 /** Propiedades que se pueden animar con fotogramas clave. */
 export type AnimProp =
@@ -19,6 +19,8 @@ export interface Keyframe {
   frame: number
   value: number | string
   ease: Ease
+  /** Curva propia (como cubic-bezier de CSS) cuando ease = 'custom'. */
+  bez?: [number, number, number, number]
 }
 
 export interface Base {
@@ -64,6 +66,8 @@ export interface El {
   /** El recorrido pasa en curva suave por las claves de posición. */
   curve?: boolean
   flipX?: boolean
+  /** Relleno degradado: del color de relleno a `c2`. */
+  gradient?: { type: 'linear' | 'radial'; c2: string; angle: number }
   flipY?: boolean
   shadow?: boolean
   blend?: 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'difference'
