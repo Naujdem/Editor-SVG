@@ -32,7 +32,9 @@ Hecho: todo lo del README. Código en `src/`:
 - Imágenes (PNG/JPG/WebP): botón «🖼 Imagen», arrastrar o Ctrl+V; se reducen a 2048 px como máximo y van como capa tipo svg con `<image>`. En el lienzo las fotos se pasan a enlaces blob para no releerlas en cada cuadro.
 - El proyecto se guarda también en IndexedDB (las fotos pueden pasar el límite de localStorage).
 
+- Biblioteca ampliada: 1421 escenas de las lecciones de 100ciencias (todas las áreas de biología y química, cada fase por separado) en `public/biblioteca/` (un JSON por grupo + `index.json` con nombres para buscar). Se cargan solo al abrir el grupo o al buscar (3 letras o más). Para regenerarlas: `herramientas/render-escenas-100ciencias.tsx`.
+
 ## Ideas pendientes (en orden sugerido)
 1. Editar nodos de los trazos a mano.
 2. Pedirle a la IA desde dentro del editor que dibuje o anime (requiere clave de API).
-3. Sumar a la biblioteca más dibujos de 100ciencias (genética, química, escenas de los demás temas), que hoy viven dentro de componentes interactivos.
+3. Biblioteca: separar textos y puntos de avance de las escenas para que salgan solo los dibujos.

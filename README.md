@@ -6,7 +6,7 @@ Editor de animaciones en SVG para hacer las animaciones de los videos de NaujCie
 
 - **Nuevo proyecto** con tamaño (1080p, 4K, vertical, cuadrado), **cuadros por segundo** (12–60) y duración. Los fps se pueden cambiar después: las claves se reacomodan para conservar los tiempos.
 - **Dibujar**: rectángulo, elipse, polígono/estrella, línea, flecha, lápiz libre y texto.
-- **Biblioteca** con 102 figuras de 100ciencias (buscar, clic o arrastrar) y «Mis figuras» para reutilizar capas propias.
+- **Biblioteca** con 102 figuras y 1421 escenas de las lecciones de 100ciencias (buscar, clic o arrastrar) y «Mis figuras» para reutilizar capas propias.
 - **Imágenes y fotos** (PNG, JPG) como capas animables: botón, arrastrar o Ctrl+V.
 - **Importar SVG** (archivo, pegar código o Ctrl+V sobre el editor), con opción de **separar cada grupo en su propia capa**. Incluye una instrucción lista para pedirle el dibujo a una IA.
 - **Línea de tiempo por cuadros**: fotogramas clave (rombos) por elemento y por propiedad, arrastrables; curvas lineal, acelera, frena, suave y salto; cuadro de entrada y salida de cada capa.

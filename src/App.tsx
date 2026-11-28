@@ -65,7 +65,6 @@ export default function App() {
   const [dialog, setDialog] = useState<null | 'new' | 'svg' | 'export'>(() => (loadLocal() ? null : 'new'))
   const [toast, setToast] = useState<string | null>(null)
   const [panel, setPanel] = useState<'props' | 'lib'>('props')
-  const figCache = useRef<Figura[] | null>(null)
   const audioEl = useRef<HTMLAudioElement | null>(null)
   const clip = useRef<El[] | null>(null)
   const projRef = useRef(project)
@@ -383,10 +382,8 @@ export default function App() {
         e.preventDefault()
         const fig = e.dataTransfer.getData(MIME)
         if (fig) {
-          const { id, split } = JSON.parse(fig)
-          if (!figCache.current) figCache.current = await (await fetch(import.meta.env.BASE_URL + 'biblioteca-100ciencias.json')).json()
-          const f = figCache.current!.find(x => x.id === id)
-          if (f) addFigura(f, split, dropAt(e))
+          const { fig: f, split } = JSON.parse(fig) as { fig: Figura; split: boolean }
+          addFigura(f, split, dropAt(e))
           return
         }
         const f = e.dataTransfer.files[0]; if (f) openFile(f)

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { elementSVG } from './anim'
 import type { El } from './types'
 
-export interface Figura { id: string; nombre: string; grupo: string; svg: string }
+export interface Figura { id: string; nombre: string; grupo: string; svg: string; tema?: string }
+interface Indice { grupo: string; archivo: string; n: number; items: { id: string; nombre: string; tema: string }[] }
 
 const MIS_KEY = 'editor-animaciones:mis-figuras'
 export const MIME = 'application/x-figura'
@@ -43,21 +44,35 @@ export default function Library({ onAdd, onAddMine, selectedTree, say }: Props) 
   const [split, setSplit] = useState(false)
   const [mine, setMine] = useState(loadMine)
   const [closed, setClosed] = useState<Record<string, boolean>>({})
+  // Escenas de las lecciones: se cargan por grupo solo cuando se abren o se buscan
+  const [index, setIndex] = useState<Indice[]>([])
+  const [loaded, setLoaded] = useState<Record<string, Figura[]>>({})
+  const [openLazy, setOpenLazy] = useState<Record<string, boolean>>({})
+  const loading = useRef(new Set<string>())
+  const need = (archivo: string) => {
+    if (loaded[archivo] || loading.current.has(archivo)) return
+    loading.current.add(archivo)
+    fetch(import.meta.env.BASE_URL + 'biblioteca/' + archivo).then(r => r.json()).then((list: Figura[]) => setLoaded(l => ({ ...l, [archivo]: list }))).catch(() => loading.current.delete(archivo))
+  }
 
   useEffect(() => {
     fetch(import.meta.env.BASE_URL + 'biblioteca-100ciencias.json').then(r => r.json()).then(setFigs).catch(() => setFigs([]))
+    fetch(import.meta.env.BASE_URL + 'biblioteca/index.json').then(r => r.json()).then(setIndex).catch(() => {})
   }, [])
 
+  const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const nq = norm(q.trim())
+  const lazyMatches = useMemo(() => index.map(g => ({ ...g, hits: nq.length >= 3 ? new Set(g.items.filter(i => norm(i.nombre + ' ' + i.tema + ' ' + g.grupo).includes(nq)).map(i => i.id)) : null })), [index, nq]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { lazyMatches.forEach(g => { if (g.hits?.size) need(g.archivo) }) }, [lazyMatches]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const groups = useMemo(() => {
-    const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-    const nq = norm(q.trim())
     const m = new Map<string, Figura[]>()
     for (const f of figs ?? []) {
       if (nq && !norm(f.nombre + ' ' + f.grupo).includes(nq)) continue
       m.set(f.grupo, [...(m.get(f.grupo) ?? []), f])
     }
     return [...m.entries()]
-  }, [figs, q])
+  }, [figs, nq]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const addMine = () => {
     if (!selectedTree.length) return
@@ -69,11 +84,11 @@ export default function Library({ onAdd, onAddMine, selectedTree, say }: Props) 
     say('Guardada en Mis figuras')
   }
 
-  const Card = ({ src, name, onClick, drag, onRemove }: { src: string; name: string; onClick: () => void; drag?: (e: React.DragEvent) => void; onRemove?: () => void }) => (
+  const Card = ({ src, name, title, onClick, drag, onRemove }: { src: string; name: string; title?: string; onClick: () => void; drag?: (e: React.DragEvent) => void; onRemove?: () => void }) => (
     <div className="group relative">
       <button
         className="w-full aspect-[4/3] rounded bg-[#f4efe4] hover:ring-2 ring-sky-500 p-1 grid place-items-center"
-        title={`${name} — clic para agregar o arrástrela al lienzo`}
+        title={`${name}${title ? ' · ' + title : ''} — clic para agregar o arrástrela al lienzo`}
         draggable={!!drag}
         onDragStart={drag}
         onClick={onClick}
@@ -116,13 +131,36 @@ export default function Library({ onAdd, onAddMine, selectedTree, say }: Props) 
             <div className="grid grid-cols-3 gap-2">
               {list.map(f => (
                 <Card key={f.id} src={thumb(f.svg)} name={f.nombre} onClick={() => onAdd(f, split)}
-                  drag={e => { e.dataTransfer.setData(MIME, JSON.stringify({ id: f.id, split })); e.dataTransfer.effectAllowed = 'copy' }} />
+                  drag={e => { e.dataTransfer.setData(MIME, JSON.stringify({ fig: f, split })); e.dataTransfer.effectAllowed = 'copy' }} />
               ))}
             </div>
           )}
         </div>
       ))}
-      {figs && !groups.length && <p className="text-xs text-neutral-500">Nada coincide con «{q}».</p>}
+      {figs && !groups.length && !lazyMatches.some(g => g.hits?.size) && <p className="text-xs text-neutral-500">Nada coincide con «{q}»{nq.length < 3 ? ' (escriba al menos 3 letras para buscar en las escenas)' : ''}.</p>}
+
+      {index.length > 0 && <div className="panel-title pt-2 border-t border-neutral-800">Escenas de las lecciones</div>}
+      {lazyMatches.map(g => {
+        if (g.hits && !g.hits.size) return null
+        const isOpen = !!g.hits || openLazy[g.archivo]
+        const list = (loaded[g.archivo] ?? []).filter(f => !g.hits || g.hits.has(f.id))
+        return (
+          <div key={g.archivo} className="space-y-1.5">
+            <button className="text-xs font-semibold text-emerald-300 w-full text-left" onClick={() => { need(g.archivo); setOpenLazy({ ...openLazy, [g.archivo]: !openLazy[g.archivo] }) }}>
+              {isOpen ? '▾' : '▸'} {g.grupo} <span className="text-neutral-500 font-normal">({g.hits ? g.hits.size : g.n})</span>
+            </button>
+            {isOpen && !loaded[g.archivo] && <p className="text-xs text-neutral-500">Cargando…</p>}
+            {isOpen && (
+              <div className="grid grid-cols-3 gap-2">
+                {list.map(f => (
+                  <Card key={f.id} src={thumb(f.svg)} name={f.nombre} title={f.tema} onClick={() => onAdd(f, split)}
+                    drag={e => { e.dataTransfer.setData(MIME, JSON.stringify({ fig: f, split })); e.dataTransfer.effectAllowed = 'copy' }} />
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }
