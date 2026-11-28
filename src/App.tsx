@@ -3,6 +3,7 @@ import { uid } from './anim'
 import { deleteKeys, mapEl, toggleKey } from './edit'
 import { exportFramePng, exportMp4, exportPngSequence } from './exporter'
 import { AI_PROMPT, extractSvg, importSvg } from './importSvg'
+import Library, { MIME, type Figura } from './Library'
 import Properties from './Properties'
 import Stage, { type Tool } from './Stage'
 import { download, getAudio, loadLocal, projectFile, putAudio, readProjectFile, saveLocal } from './storage'
@@ -62,6 +63,8 @@ export default function App() {
   const [peaks, setPeaks] = useState<Float32Array | null>(null)
   const [dialog, setDialog] = useState<null | 'new' | 'svg' | 'export'>(() => (loadLocal() ? null : 'new'))
   const [toast, setToast] = useState<string | null>(null)
+  const [panel, setPanel] = useState<'props' | 'lib'>('props')
+  const figCache = useRef<Figura[] | null>(null)
   const audioEl = useRef<HTMLAudioElement | null>(null)
   const clip = useRef<El | null>(null)
   const projRef = useRef(project)
@@ -158,15 +161,44 @@ export default function App() {
   const togglePlay = () => setPlaying(p => !p)
 
   // --- Importar ---
-  const doImport = (text: string, split: boolean, name?: string) => {
+  const doImport = (text: string, split: boolean, name?: string, fit?: number, at?: [number, number]) => {
     if (!project) return
     try {
-      const els = importSvg(text, project, split, name)
+      let els = importSvg(text, project, split, name, fit)
+      if (at) {
+        // centrar el conjunto donde se soltó
+        const cx = els.reduce((a, e) => a + e.base.x, 0) / els.length, cy = els.reduce((a, e) => a + e.base.y, 0) / els.length
+        els = els.map(e => ({ ...e, base: { ...e.base, x: Math.round(e.base.x + at[0] - cx), y: Math.round(e.base.y + at[1] - cy) } }))
+      }
       commit({ ...project, elements: [...project.elements, ...els] })
       setSelected(els[els.length - 1].id)
       say(els.length > 1 ? `Importado en ${els.length} capas` : 'SVG importado')
       return true
     } catch (e) { say((e as Error).message); return false }
+  }
+
+  const addFigura = (f: Figura, split: boolean, at?: [number, number]) =>
+    doImport(f.svg, split, f.nombre, f.grupo === 'Laboratorio' ? 0.3 : 0.6, at)
+
+  const addMine = (src: El[]) => {
+    if (!project) return
+    const els = src.map(e => {
+      const c: El = { ...structuredClone(e), id: uid() }
+      c.inFrame = Math.min(c.inFrame, project.frames - 1)
+      c.outFrame = Math.min(Math.max(c.outFrame, c.inFrame), project.frames - 1)
+      return c
+    })
+    commit({ ...project, elements: [...project.elements, ...els] })
+    setSelected(els[els.length - 1].id)
+  }
+
+  const dropAt = (e: React.DragEvent): [number, number] | undefined => {
+    const svg = document.querySelector('svg[data-stage]') as SVGSVGElement | null
+    if (!svg) return
+    const r = svg.getBoundingClientRect()
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM()!.inverse())
+    return [pt.x, pt.y]
   }
 
   const loadAudioFile = async (f: File) => {
@@ -266,7 +298,18 @@ export default function App() {
     <div
       className="h-full flex flex-col"
       onDragOver={e => e.preventDefault()}
-      onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f) }}
+      onDrop={async e => {
+        e.preventDefault()
+        const fig = e.dataTransfer.getData(MIME)
+        if (fig) {
+          const { id, split } = JSON.parse(fig)
+          if (!figCache.current) figCache.current = await (await fetch(import.meta.env.BASE_URL + 'biblioteca-100ciencias.json')).json()
+          const f = figCache.current!.find(x => x.id === id)
+          if (f) addFigura(f, split, dropAt(e))
+          return
+        }
+        const f = e.dataTransfer.files[0]; if (f) openFile(f)
+      }}
     >
       {/* Barra superior */}
       <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-neutral-700 bg-neutral-800/60">
@@ -309,12 +352,19 @@ export default function App() {
         />
 
         {/* Propiedades */}
-        <div className="w-72 border-l border-neutral-700 bg-neutral-900 overflow-y-auto">
-          <Properties
+        <div className="w-72 border-l border-neutral-700 bg-neutral-900 flex flex-col min-h-0">
+          <div className="flex border-b border-neutral-700 text-xs">
+            {([['props', 'Propiedades'], ['lib', 'Biblioteca']] as const).map(([k, l]) => (
+              <button key={k} className={`flex-1 py-1.5 ${panel === k ? 'bg-neutral-800 text-white border-b-2 border-sky-500' : 'text-neutral-400 hover:text-neutral-200'}`} onClick={() => setPanel(k)}>{l}</button>
+            ))}
+          </div>
+          <div className="flex-1 overflow-y-auto">
+          {panel === 'lib' ? <Library onAdd={(f, sp) => addFigura(f, sp)} onAddMine={addMine} selectedEl={sel ?? null} say={say} /> : <Properties
             key={sel?.id ?? 'proyecto'}
             project={project} frame={frame} selected={selected} setSelected={setSelected} selKey={selKey}
             autoKey={autoKey} commit={commit} checkpoint={checkpoint} live={live} style={style} setStyle={setStyle}
-          />
+          />}
+          </div>
         </div>
       </div>
 

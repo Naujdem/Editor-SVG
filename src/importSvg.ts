@@ -39,7 +39,7 @@ export function extractSvg(text: string): string | null {
  * Convierte el código de un SVG en elementos del proyecto.
  * Con `split`, cada grupo o figura de primer nivel queda como una capa propia para animarla por separado.
  */
-export function importSvg(text: string, project: Project, split: boolean, name = 'SVG'): El[] {
+export function importSvg(text: string, project: Project, split: boolean, name = 'SVG', fit = 0.6): El[] {
   const src = extractSvg(text)
   if (!src) throw new Error('No encontré ningún <svg> en el texto.')
   const doc = new DOMParser().parseFromString(src, 'image/svg+xml')
@@ -66,7 +66,7 @@ export function importSvg(text: string, project: Project, split: boolean, name =
       }
     }
     const [vx, vy, vw, vh] = vb
-    const s = Math.min((project.width * 0.6) / vw, (project.height * 0.6) / vh)
+    const s = Math.min((project.width * fit) / vw, (project.height * fit) / vh)
     const cx = project.width / 2, cy = project.height / 2
 
     const defs = Array.from(svg.children).filter(c => ['defs', 'style'].includes(c.tagName.toLowerCase()))

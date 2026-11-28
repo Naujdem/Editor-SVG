@@ -239,6 +239,7 @@ export default function Stage(props: Props) {
     <div ref={wrapRef} className="relative flex-1 overflow-auto bg-neutral-950" onWheel={onWheel}>
       <div className="min-w-full min-h-full grid place-items-center p-5" style={{ width: project.width * scale + 40, height: project.height * scale + 40 }}>
         <svg
+          data-stage
           ref={svgRef}
           width={project.width * scale}
           height={project.height * scale}
