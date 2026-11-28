@@ -2,6 +2,7 @@ import { createContext, useContext, useState } from 'react'
 import { propsAt, subtree } from './anim'
 import { applyProps, changeFps, mapEl, removeTree, toggleKey } from './edit'
 import { MORPHABLE, morphInto } from './morph'
+import { EFFECTS, applyEffect } from './effects'
 import type { SelKey } from './Timeline'
 import type { AnimProp, Ease, El, Project } from './types'
 
@@ -94,6 +95,7 @@ export default function Properties(p: Props) {
         <div className="font-semibold">{p.selection.length} capas seleccionadas</div>
         <button className="btn btn-primary w-full" disabled={!sameParent} onClick={p.onGroup}>Agrupar (Ctrl+G)</button>
         {!sameParent && <p className="text-[11px] text-amber-300">Solo se pueden agrupar capas que estén al mismo nivel (todas sueltas o todas dentro del mismo grupo).</p>}
+        <EffectsBox {...p} />
         {els.length === 2 && <MorphBox {...p} />}
         <div className="flex gap-1">
           <button className="btn text-xs flex-1" onClick={p.onDuplicate}>Duplicar</button>
@@ -175,6 +177,7 @@ export default function Properties(p: Props) {
         </div>
       )}
 
+      <EffectsBox {...p} />
       {el.type === 'group' && <p className="text-[11px] text-amber-200/80">Grupo de {project.elements.filter(x => x.parent === el.id).length} capas. Lo que anime aquí mueve todo el conjunto; cada parte conserva su propia animación. Doble clic en el lienzo para entrar a sus partes.</p>}
       {el.parent && <p className="text-[11px] text-neutral-500">Está dentro de un grupo: su posición se mide desde el centro del grupo.</p>}
       <div className="space-y-1.5">
@@ -207,8 +210,8 @@ export default function Properties(p: Props) {
           )}
           {hasStroke && <Row label="Borde" k={['stroke']}><input type="color" value={String(cur.stroke)} onChange={e => set({ stroke: e.target.value })} /></Row>}
           {hasStroke && <Row label="Grosor" k={['strokeWidth']}><Num value={cur.strokeWidth} min={0} onChange={v => set({ strokeWidth: v })} /></Row>}
-          {el.type !== 'text' && hasStroke && <Row label="Dibujado" k={['draw']}><Num value={cur.draw * 100} min={0} max={100} onChange={v => set({ draw: v / 100 })} suffix="%" /></Row>}
-          {el.type !== 'text' && hasStroke && <p className="text-[11px] text-neutral-500">«Dibujado» anima el contorno como si se trazara: clave en 0 % y luego en 100 %.</p>}
+          {hasStroke && <Row label={el.type === 'text' ? 'Escrito' : 'Dibujado'} k={['draw']}><Num value={cur.draw * 100} min={0} max={100} onChange={v => set({ draw: v / 100 })} suffix="%" /></Row>}
+          {hasStroke && <p className="text-[11px] text-neutral-500">{el.type === 'text' ? '«Escrito» muestra el texto letra por letra (máquina de escribir): clave en 0 % y luego en 100 %.' : '«Dibujado» anima el contorno como si se trazara: clave en 0 % y luego en 100 %.'}</p>}
         </div>
       )}
 
@@ -353,6 +356,37 @@ function MorphBox(p: Props) {
       }}>Transformar</button>
       {!ok && <p className="text-[11px] text-amber-300">Sirve con rectángulos, elipses, polígonos, líneas y trazos del lápiz que estén al mismo nivel (no textos, SVG importados ni grupos).</p>}
       <p className="text-[11px] text-neutral-500">Cambian la forma, el lugar, el tamaño y los colores. La segunda capa queda oculta 👁 como referencia.</p>
+    </div>
+  )
+}
+
+/** Efectos de un clic; con varias capas se pueden escalonar. */
+function EffectsBox(p: Props) {
+  const { project, frame, selection, commit } = p
+  const [fx, setFx] = useState('pop')
+  const [secs, setSecs] = useState(0.8)
+  const [stagger, setStagger] = useState(0.2)
+  const many = selection.length > 1
+  const groups = [...new Set(EFFECTS.map(e => e.grupo))]
+  const apply = () => {
+    let np = project
+    const dur = Math.max(1, Math.round(secs * project.fps))
+    // Orden de capas de abajo hacia arriba según la selección
+    selection.forEach((id, i) => { np = applyEffect(np, id, fx, Math.min(project.frames - 2, frame + Math.round(i * stagger * project.fps)), dur) })
+    commit(np)
+  }
+  return (
+    <div className="rounded border border-emerald-800/70 bg-emerald-950/30 p-2 space-y-2">
+      <div className="panel-title text-emerald-300">Efectos rápidos</div>
+      <select className="w-full" value={fx} onChange={e => setFx(e.target.value)}>
+        {groups.map(g => <optgroup key={g} label={g}>{EFFECTS.filter(e => e.grupo === g).map(e => <option key={e.id} value={e.id}>{e.label}</option>)}</optgroup>)}
+      </select>
+      <div className="grid grid-cols-[1fr_80px] items-center gap-2">
+        <span className="text-xs text-neutral-400">Duración</span>
+        <Num value={secs} min={0.1} step={0.1} suffix="s" onChange={setSecs} />
+        {many && <><span className="text-xs text-neutral-400">Una tras otra, cada</span><Num value={stagger} min={0} step={0.1} suffix="s" onChange={setStagger} /></>}
+      </div>
+      <button className="btn w-full bg-emerald-700 hover:bg-emerald-600" onClick={apply}>Aplicar desde el cuadro {frame}</button>
     </div>
   )
 }

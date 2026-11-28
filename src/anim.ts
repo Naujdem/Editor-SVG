@@ -160,8 +160,12 @@ export function elementSVG(el: El, frame: number, all: El[] = []): string {
     case 'text': {
       const sx = w / (el.ow || w), sy = h / (el.oh || h)
       const fs = el.fontSize ?? 48
-      const lines = (el.text ?? '').split('\n')
-      const top = -((lines.length - 1) * fs * 1.2) / 2
+      // «Dibujado» en un texto = efecto máquina de escribir
+      let shown = el.text ?? ''
+      if (draw < 1) shown = shown.slice(0, Math.round(shown.length * draw))
+      const lines = shown.split('\n')
+      const allLines = (el.text ?? '').split('\n')
+      const top = -((allLines.length - 1) * fs * 1.2) / 2
       const tspans = lines.map((l, i) => `<tspan x="0" y="${top + i * fs * 1.2}">${esc(l) || ' '}</tspan>`).join('')
       body = `<g transform="scale(${sx} ${sy})"><text text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif" font-size="${fs}" font-weight="${el.fontWeight ?? 600}" fill="${esc(String(p.fill))}" stroke="${p.strokeWidth > 0 ? esc(String(p.stroke)) : 'none'}" stroke-width="${p.strokeWidth}" paint-order="stroke">${tspans}</text></g>`
       break
