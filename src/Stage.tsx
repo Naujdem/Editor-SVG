@@ -129,9 +129,12 @@ export default function Stage(props: Props) {
         s += `<g opacity="${o}" pointer-events="none" data-tint="${color}">${roots.map(e => elementSVG(e, f, project.elements)).join('')}</g>`
       }
     }
+    // Una capa de recorte no se ve; si está seleccionada se muestra tenue para poder moverla
+    const sm = project.elements.find(e => e.id === selected && e.asMask)
+    const ghost = sm ? `<g transform="${ancestorTransform(sm, project.elements, frame)}" opacity="0.35" style="outline:none">${elementSVG(sm, frame, project.elements, true)}</g>` : ''
     // Las fotos van como enlaces cortos: así no se vuelven a leer en cada cuadro
-    return lightImages(s + roots.map(e => elementSVG(e, frame, project.elements)).join(''))
-  }, [project.elements, project.frames, frame, onion, viewCam]) // eslint-disable-line react-hooks/exhaustive-deps
+    return lightImages(s + roots.map(e => elementSVG(e, frame, project.elements)).join('') + ghost)
+  }, [project.elements, project.frames, frame, onion, viewCam, selected]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pt = (e: React.PointerEvent | PointerEvent) => {
     const m = (worldRef.current ?? svgRef.current!).getScreenCTM()!.inverse()

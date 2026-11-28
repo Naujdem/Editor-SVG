@@ -42,4 +42,9 @@ Hecho: todo lo del README. Código en `src/`:
 Corregido: tiradores de tamaño y giro también dentro de grupos (tamaño compensado); el recuadro se reajusta al editar nodos (si la forma no está animada); puntos de avance quitados de las escenas de la biblioteca; la cámara no se duplica, pega ni agrupa; la selección se limpia al deshacer (el panel de transformar podía fallar); duplicar un grupo nombra «copia» al grupo; pegar dentro del mismo grupo si sigue existiendo; Escape primero suelta la herramienta; forma de onda de audios largos (límite de ancho de los lienzos); estilos <style> de los SVG importados aislados por dibujo (clases renombradas y reglas limitadas); nombres seguros en el zip de PNG.
 Probado de punta a punta: estilos aislados, grupo animado con edición interna, deshacer/rehacer, cambio de fps, desagrupar animado, cámara, exportar PNG/MP4, guardar y abrir archivo.
 
+## 28 nov 2026 — efectos de imagen y recortes
+- Espejo ↔/↕, sombra, desenfoque animable (`blur`), modos de fusión (`mix-blend-mode`).
+- Recorte (máscara): con 2 capas al mismo nivel, la de arriba pasa a `asMask` (no se ve) y la de abajo guarda `maskId`; opción invertir. Se dibuja con `<mask>` en el espacio del padre, así que la máscara se puede mover y animar para revelar. Seleccionada, la máscara se ve tenue en el lienzo. La sombra de una capa recortada también queda recortada.
+- La pista de audio acepta videos (MP4, MOV, WebM): se usa su audio.
+
 ## Ideas pendientes (en orden sugerido)

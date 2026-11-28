@@ -125,8 +125,9 @@ export function polygonPoints(w: number, h: number, sides: number, star: boolean
 }
 
 /** Dibuja un elemento como texto SVG en el cuadro indicado. */
-export function elementSVG(el: El, frame: number, all: El[] = []): string {
+export function elementSVG(el: El, frame: number, all: El[] = [], asMaskShape = false): string {
   if (!el.visible || frame < el.inFrame || frame > el.outFrame) return ''
+  if (el.asMask && !asMaskShape) return ''
   const p = propsAt(el, frame)
   const fill = el.noFill ? 'none' : p.fill
   const draw = Math.max(0, Math.min(1, Number(p.draw)))
@@ -183,7 +184,24 @@ export function elementSVG(el: El, frame: number, all: El[] = []): string {
       body = `<svg x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" viewBox="${el.ox ?? 0} ${el.oy ?? 0} ${el.ow} ${el.oh}" preserveAspectRatio="none" overflow="visible">${el.svg}</svg>`
       break
   }
-  return `<g data-id="${el.id}" transform="translate(${p.x} ${p.y}) rotate(${p.rotation})" opacity="${p.opacity}">${body}</g>`
+  const flip = el.flipX || el.flipY ? ` scale(${el.flipX ? -1 : 1} ${el.flipY ? -1 : 1})` : ''
+  const fx: string[] = []
+  const blur = Number(p.blur ?? 0)
+  if (blur > 0) fx.push(`blur(${blur}px)`)
+  if (el.shadow) fx.push(`drop-shadow(${Math.max(4, p.w / 40)}px ${Math.max(4, p.h / 40)}px ${Math.max(6, p.w / 25)}px rgba(0,0,0,.35))`)
+  const style = [fx.length ? `filter:${fx.join(' ')}` : '', el.blend && el.blend !== 'normal' ? `mix-blend-mode:${el.blend}` : ''].filter(Boolean).join(';')
+  const out = `<g data-id="${el.id}" transform="translate(${p.x} ${p.y}) rotate(${p.rotation})${flip}" opacity="${p.opacity}"${style ? ` style="${style}"` : ''}>${body}</g>`
+  if (!el.maskId || asMaskShape) return out
+  // Recorte: la forma de la otra capa (en el mismo espacio) decide qué se ve
+  const m = all.find(e => e.id === el.maskId)
+  if (!m) return out
+  const shape = elementSVG(m, frame, all, true)
+  const mid = `mk-${el.id}`
+  const big = 'x="-100000" y="-100000" width="200000" height="200000"'
+  const inner = el.maskInvert
+    ? `<rect ${big} fill="#fff"/><g style="filter:brightness(0)">${shape}</g>`
+    : `<g style="filter:brightness(0) invert(1)">${shape}</g>`
+  return `<mask id="${mid}" maskUnits="userSpaceOnUse" ${big}>${inner}</mask><g mask="url(#${mid})">${out}</g>`
 }
 
 export function cameraOf(project: Project): El | undefined {

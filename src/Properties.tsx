@@ -96,6 +96,19 @@ export default function Properties(p: Props) {
         <button className="btn btn-primary w-full" disabled={!sameParent} onClick={p.onGroup}>Agrupar (Ctrl+G)</button>
         {!sameParent && <p className="text-[11px] text-amber-300">Solo se pueden agrupar capas que estén al mismo nivel (todas sueltas o todas dentro del mismo grupo).</p>}
         <EffectsBox {...p} />
+        {els.length === 2 && sameParent && (() => {
+          const [lo, hi] = [...els].sort((a, b) => project.elements.indexOf(a) - project.elements.indexOf(b))
+          return (
+            <div className="rounded border border-pink-800/70 bg-pink-950/30 p-2 space-y-2">
+              <div className="panel-title text-pink-300">Recorte (máscara)</div>
+              <p className="text-[11px] text-neutral-400">«{hi.name}» (la de arriba) se vuelve invisible y «{lo.name}» solo se ve dentro de su forma.</p>
+              <button className="btn w-full bg-pink-800 hover:bg-pink-700" onClick={() => {
+                commit({ ...project, elements: project.elements.map(e => e.id === hi.id ? { ...e, asMask: true, maskId: undefined } : e.id === lo.id ? { ...e, maskId: hi.id } : e) })
+                p.setSelected(lo.id)
+              }}>Recortar «{lo.name}» con «{hi.name}»</button>
+            </div>
+          )
+        })()}
         {els.length === 2 && <MorphBox {...p} />}
         <div className="flex gap-1">
           <button className="btn text-xs flex-1" onClick={p.onDuplicate}>Duplicar</button>
@@ -258,6 +271,50 @@ export default function Properties(p: Props) {
 
       {el.type === 'line' && (
         <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={!!el.arrow} onChange={e => setEl(x => ({ ...x, arrow: e.target.checked }))} />Punta de flecha</label>
+      )}
+
+      {!isCam && (
+        <div className="space-y-1.5">
+          <span className="panel-title">Efectos de imagen</span>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+            <label className="flex items-center gap-1"><input type="checkbox" checked={!!el.flipX} onChange={e => setEl(x => ({ ...x, flipX: e.target.checked }))} />Espejo ↔</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={!!el.flipY} onChange={e => setEl(x => ({ ...x, flipY: e.target.checked }))} />Espejo ↕</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={!!el.shadow} onChange={e => setEl(x => ({ ...x, shadow: e.target.checked }))} />Sombra</label>
+          </div>
+          <Row label="Desenfoque" k={['blur']}><Num value={Number(cur.blur ?? 0)} min={0} onChange={v => set({ blur: v })} suffix="px" /></Row>
+          <div className="grid grid-cols-[72px_1fr] items-center gap-1">
+            <span className="text-neutral-400 text-xs">Fusión</span>
+            <select value={el.blend ?? 'normal'} onChange={e => setEl(x => ({ ...x, blend: e.target.value as El['blend'] }))}>
+              <option value="normal">Normal</option>
+              <option value="multiply">Multiplicar (oscurece)</option>
+              <option value="screen">Trama (aclara)</option>
+              <option value="overlay">Superponer</option>
+              <option value="darken">Oscurecer</option>
+              <option value="lighten">Aclarar</option>
+              <option value="color-dodge">Sobreexponer color</option>
+              <option value="difference">Diferencia</option>
+            </select>
+          </div>
+          {el.maskId && (() => {
+            const m = project.elements.find(x => x.id === el.maskId)
+            return (
+              <div className="rounded border border-pink-800/70 bg-pink-950/30 p-2 space-y-1 text-xs">
+                <div>Recortada por «{m?.name ?? '¿?'}»</div>
+                <label className="flex items-center gap-1"><input type="checkbox" checked={!!el.maskInvert} onChange={e => setEl(x => ({ ...x, maskInvert: e.target.checked }))} />Invertir (ver solo lo de afuera)</label>
+                <div className="flex gap-1">
+                  {m && <button className="btn text-xs flex-1" onClick={() => p.setSelected(m.id)}>Editar el recorte</button>}
+                  <button className="btn text-xs flex-1" onClick={() => setEl(x => ({ ...x, maskId: undefined, maskInvert: false }))}>Quitar recorte</button>
+                </div>
+              </div>
+            )
+          })()}
+          {el.asMask && (
+            <div className="rounded border border-pink-800/70 bg-pink-950/30 p-2 space-y-1 text-xs">
+              <div>Es un recorte (no se ve): {project.elements.filter(x => x.maskId === el.id).map(x => x.name).join(', ') || 'no recorta nada'}. Muévala o anímela para revelar o esconder.</div>
+              <button className="btn text-xs w-full" onClick={() => commit({ ...project, elements: project.elements.map(x => x.id === el.id ? { ...x, asMask: false } : x.maskId === el.id ? { ...x, maskId: undefined } : x) })}>Dejar de usarla como recorte</button>
+            </div>
+          )}
+        </div>
       )}
 
       <div className="space-y-1.5">

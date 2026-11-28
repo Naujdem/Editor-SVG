@@ -230,7 +230,9 @@ export default function Timeline(props: Props) {
                     <button className={`w-5 ${el.visible ? '' : 'opacity-30'}`} title="Mostrar / ocultar" onClick={e => { e.stopPropagation(); checkpoint(); live(mapEl(project, el.id, x => ({ ...x, visible: !x.visible }))) }}>👁</button>
                     <button className={`w-5 ${el.locked ? '' : 'opacity-30'}`} title="Bloquear" onClick={e => { e.stopPropagation(); checkpoint(); live(mapEl(project, el.id, x => ({ ...x, locked: !x.locked }))) }}>🔒</button>
                     {isGroup && <button className="w-4 text-amber-300" title="Mostrar / ocultar sus partes" onClick={e => { e.stopPropagation(); setFolded({ ...folded, [el.id]: !folded[el.id] }) }}>{folded[el.id] ? '📁' : '📂'}</button>}
-                    <span className={`truncate ${isGroup ? 'text-amber-200' : ''} ${el.id === selected ? 'font-semibold' : ''}`}>{el.name}</span>
+                    {el.asMask && <span className="text-pink-400" title="Recorte (máscara): no se ve">✂</span>}
+                    {el.maskId && <span className="text-pink-300" title="Recortada por otra capa">◩</span>}
+                    <span className={`truncate ${isGroup ? 'text-amber-200' : ''} ${el.asMask ? 'italic text-pink-200' : ''} ${el.id === selected ? 'font-semibold' : ''}`}>{el.name}</span>
                   </div>
                   <div className="relative" style={{ width }} onPointerDown={e => { setSelected(el.id); setFrame(frameAt(e.clientX)); startDrag(e, { kind: 'scrub' }) }}>
                     <div className={`absolute top-1 bottom-1 rounded-sm ${isSel ? 'bg-sky-800/70' : 'bg-neutral-700/60'}`} style={{ left: el.inFrame * ppf, width: (el.outFrame - el.inFrame + 1) * ppf }}>
