@@ -1,0 +1,76 @@
+export type ElType = 'rect' | 'ellipse' | 'polygon' | 'line' | 'path' | 'text' | 'svg'
+
+export type Ease = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'hold'
+
+/** Propiedades que se pueden animar con fotogramas clave. */
+export type AnimProp =
+  | 'x' | 'y' | 'w' | 'h' | 'rotation' | 'opacity'
+  | 'fill' | 'stroke' | 'strokeWidth' | 'draw'
+
+export const NUM_PROPS: AnimProp[] = ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'strokeWidth', 'draw']
+export const COLOR_PROPS: AnimProp[] = ['fill', 'stroke']
+
+export const PROP_LABEL: Record<AnimProp, string> = {
+  x: 'Posición X', y: 'Posición Y', w: 'Ancho', h: 'Alto', rotation: 'Rotación',
+  opacity: 'Opacidad', fill: 'Relleno', stroke: 'Borde', strokeWidth: 'Grosor', draw: 'Trazo dibujado',
+}
+
+export interface Keyframe {
+  frame: number
+  value: number | string
+  ease: Ease
+}
+
+export interface Base {
+  x: number; y: number; w: number; h: number
+  rotation: number; opacity: number
+  fill: string; stroke: string; strokeWidth: number
+  /** 0–1: cuánto del contorno está dibujado (efecto "se va dibujando"). */
+  draw: number
+}
+
+export interface El {
+  id: string
+  name: string
+  type: ElType
+  base: Base
+  tracks: Partial<Record<AnimProp, Keyframe[]>>
+  visible: boolean
+  locked: boolean
+  /** Cuadro en que aparece y en que desaparece (inclusive). */
+  inFrame: number
+  outFrame: number
+  /** Tamaño original del contenido (path, texto, svg) para escalarlo a w×h. */
+  ow?: number
+  oh?: number
+  /** Origen del viewBox del SVG importado. */
+  ox?: number
+  oy?: number
+  d?: string
+  text?: string
+  fontSize?: number
+  fontWeight?: number
+  svg?: string
+  sides?: number
+  star?: boolean
+  arrow?: boolean
+  noFill?: boolean
+}
+
+export interface AudioClip {
+  name: string
+  /** Desfase en cuadros desde el inicio de la animación. */
+  offset: number
+  volume: number
+}
+
+export interface Project {
+  name: string
+  width: number
+  height: number
+  fps: number
+  frames: number
+  background: string | null
+  elements: El[]
+  audio: AudioClip | null
+}

@@ -1,0 +1,292 @@
+import { createContext, useContext, useState } from 'react'
+import { propsAt, uid } from './anim'
+import { applyProps, changeFps, mapEl, toggleKey } from './edit'
+import type { SelKey } from './Timeline'
+import type { AnimProp, Ease, El, Project } from './types'
+
+interface Props {
+  project: Project
+  frame: number
+  selected: string | null
+  setSelected: (id: string | null) => void
+  selKey: SelKey | null
+  autoKey: boolean
+  commit: (p: Project) => void
+  checkpoint: () => void
+  live: (p: Project) => void
+  style: { fill: string; stroke: string; strokeWidth: number }
+  setStyle: (s: { fill: string; stroke: string; strokeWidth: number }) => void
+}
+
+const EASES: [Ease, string][] = [
+  ['linear', 'Lineal (velocidad constante)'],
+  ['easeIn', 'Acelera al salir'],
+  ['easeOut', 'Frena al llegar'],
+  ['easeInOut', 'Suave (acelera y frena)'],
+  ['hold', 'Salto (sin transición)'],
+]
+
+/** Campo numérico que confirma al soltar o con Enter, y se puede arrastrar con la rueda. */
+function Num({ value, onChange, step = 1, min, max, suffix }: { value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; suffix?: string }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const clamp = (v: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v))
+  const shown = draft ?? String(Math.round(value * 100) / 100)
+  return (
+    <div className="flex items-center gap-1">
+      <input
+        className="w-full font-mono"
+        value={shown}
+        onChange={e => setDraft(e.target.value)}
+        onFocus={e => e.target.select()}
+        onBlur={() => { if (draft !== null && draft.trim() !== '' && !isNaN(Number(draft))) onChange(clamp(Number(draft))); setDraft(null) }}
+        onKeyDown={e => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            onChange(clamp(value + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1)))
+          }
+        }}
+      />
+      {suffix && <span className="text-neutral-500 text-xs">{suffix}</span>}
+    </div>
+  )
+}
+
+const KeyCtx = createContext<{ el: El; frame: number; toggle: (ks: AnimProp[]) => void } | null>(null)
+
+function KeyBtn({ props: ks }: { props: AnimProp[] }) {
+  const { el, frame, toggle } = useContext(KeyCtx)!
+  const animated = ks.some(k => el.tracks[k]?.length)
+  const here = ks.every(k => el.tracks[k]?.some(kf => kf.frame === frame))
+  return (
+    <button
+      title={here ? 'Quitar fotograma clave de este cuadro' : 'Poner fotograma clave en este cuadro'}
+      className={`w-5 h-5 grid place-items-center ${here ? 'text-amber-300' : animated ? 'text-sky-400' : 'text-neutral-600 hover:text-neutral-300'}`}
+      onClick={() => toggle(ks)}
+    >{here ? '◆' : '◇'}</button>
+  )
+}
+
+function Row({ label, k, children }: { label: string; k: AnimProp[]; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[72px_1fr_20px] items-center gap-1">
+      <span className="text-neutral-400 text-xs">{label}</span>
+      <div>{children}</div>
+      <KeyBtn props={k} />
+    </div>
+  )
+}
+
+export default function Properties(p: Props) {
+  const { project, frame, selected, selKey, autoKey, commit } = p
+  const el = project.elements.find(e => e.id === selected)
+
+  if (!el) return <ProjectPanel {...p} />
+
+  const cur = propsAt(el, frame)
+  const set = (vals: Partial<Record<AnimProp, number | string>>) => commit(applyProps(project, el.id, vals, frame, autoKey))
+  const setEl = (fn: (e: El) => El) => commit(mapEl(project, el.id, fn))
+
+  const keyEl = selKey && selKey.id === el.id ? selKey : null
+  const keyEase = keyEl ? (() => {
+    const tracks = (keyEl.prop ? [keyEl.prop] : Object.keys(el.tracks)) as AnimProp[]
+    for (const t of tracks) { const k = el.tracks[t]?.find(kf => kf.frame === keyEl.frame); if (k) return k.ease }
+    return null
+  })() : null
+
+  const setEase = (ease: Ease) => {
+    if (!keyEl) return
+    setEl(e => {
+      const tracks = { ...e.tracks }
+      for (const t of Object.keys(tracks) as AnimProp[]) {
+        if (keyEl.prop && t !== keyEl.prop) continue
+        tracks[t] = tracks[t]!.map(kf => (kf.frame === keyEl.frame ? { ...kf, ease } : kf))
+      }
+      return { ...e, tracks }
+    })
+  }
+
+  const idx = project.elements.indexOf(el)
+  const reorder = (to: number) => {
+    const els = [...project.elements]
+    els.splice(idx, 1)
+    els.splice(Math.max(0, Math.min(els.length, to)), 0, el)
+    commit({ ...project, elements: els })
+  }
+
+  const hasFill = !['line'].includes(el.type) && el.type !== 'svg'
+  const hasStroke = el.type !== 'svg'
+
+  return (
+    <KeyCtx.Provider value={{ el, frame, toggle: ks => commit(toggleKey(project, el.id, ks, frame)) }}>
+    <div className="p-3 space-y-3">
+      <div className="flex items-center gap-1">
+        <input className="flex-1 font-semibold" value={el.name} onChange={e => p.live(mapEl(project, el.id, x => ({ ...x, name: e.target.value })))} onFocus={p.checkpoint} />
+      </div>
+      <div className="flex gap-1 flex-wrap">
+        <button className="btn text-xs" onClick={() => reorder(project.elements.length)} title="Traer al frente">⤒</button>
+        <button className="btn text-xs" onClick={() => reorder(idx + 1)} title="Subir una capa">↑</button>
+        <button className="btn text-xs" onClick={() => reorder(idx - 1)} title="Bajar una capa">↓</button>
+        <button className="btn text-xs" onClick={() => reorder(0)} title="Enviar al fondo">⤓</button>
+        <button className="btn text-xs" onClick={() => { const c: El = { ...structuredClone(el), id: uid(), name: el.name + ' copia' }; c.base.x += 20; c.base.y += 20; commit({ ...project, elements: [...project.elements, c] }); p.setSelected(c.id) }} title="Duplicar (Ctrl+D)">Duplicar</button>
+        <button className="btn text-xs bg-red-900 hover:bg-red-800" onClick={() => { commit({ ...project, elements: project.elements.filter(x => x.id !== el.id) }); p.setSelected(null) }} title="Borrar (Supr)">Borrar</button>
+      </div>
+
+      {keyEl && keyEase && (
+        <div className="rounded border border-amber-700/60 bg-amber-950/30 p-2 space-y-1">
+          <div className="panel-title text-amber-300">Fotograma clave · cuadro {keyEl.frame}</div>
+          <label className="text-xs text-neutral-400">Curva hasta la siguiente clave</label>
+          <select className="w-full" value={keyEase} onChange={e => setEase(e.target.value as Ease)}>
+            {EASES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          <div className="text-[11px] text-neutral-500">Supr borra esta clave. Arrástrela en la línea de tiempo para moverla.</div>
+        </div>
+      )}
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between">
+          <span className="panel-title">Transformar</span>
+          <span className="text-[11px] text-neutral-500">◇ = clave</span>
+        </div>
+        <Row label="X" k={['x']}><Num value={cur.x} onChange={v => set({ x: v })} /></Row>
+        <Row label="Y" k={['y']}><Num value={cur.y} onChange={v => set({ y: v })} /></Row>
+        <Row label="Ancho" k={['w']}><Num value={cur.w} min={1} onChange={v => set({ w: v })} /></Row>
+        {el.type !== 'line' && <Row label="Alto" k={['h']}><Num value={cur.h} min={1} onChange={v => set({ h: v })} /></Row>}
+        <Row label="Rotación" k={['rotation']}><Num value={cur.rotation} onChange={v => set({ rotation: v })} suffix="°" /></Row>
+        <Row label="Opacidad" k={['opacity']}><Num value={cur.opacity * 100} min={0} max={100} onChange={v => set({ opacity: v / 100 })} suffix="%" /></Row>
+        <button className="btn text-xs w-full" onClick={() => commit(toggleKey(project, el.id, ['x', 'y', 'w', 'h', 'rotation', 'opacity'], frame))} title="K">◆ Clave de todo lo de arriba (K)</button>
+      </div>
+
+      {(hasFill || hasStroke) && (
+        <div className="space-y-1.5">
+          <span className="panel-title">Apariencia</span>
+          {hasFill && (
+            <Row label="Relleno" k={['fill']}>
+              <div className="flex items-center gap-2">
+                <input type="color" value={String(cur.fill)} disabled={el.noFill} onChange={e => set({ fill: e.target.value })} />
+                {el.type !== 'text' && <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={!!el.noFill} onChange={e => setEl(x => ({ ...x, noFill: e.target.checked }))} />sin relleno</label>}
+              </div>
+            </Row>
+          )}
+          {hasStroke && <Row label="Borde" k={['stroke']}><input type="color" value={String(cur.stroke)} onChange={e => set({ stroke: e.target.value })} /></Row>}
+          {hasStroke && <Row label="Grosor" k={['strokeWidth']}><Num value={cur.strokeWidth} min={0} onChange={v => set({ strokeWidth: v })} /></Row>}
+          {el.type !== 'text' && hasStroke && <Row label="Dibujado" k={['draw']}><Num value={cur.draw * 100} min={0} max={100} onChange={v => set({ draw: v / 100 })} suffix="%" /></Row>}
+          {el.type !== 'text' && hasStroke && <p className="text-[11px] text-neutral-500">«Dibujado» anima el contorno como si se trazara: clave en 0 % y luego en 100 %.</p>}
+        </div>
+      )}
+
+      {el.type === 'text' && (
+        <div className="space-y-1.5">
+          <span className="panel-title">Texto</span>
+          <textarea id="prop-text" rows={3} className="w-full" value={el.text}
+            onFocus={p.checkpoint}
+            onChange={e => {
+              const text = e.target.value
+              p.live(mapEl(project, el.id, x => {
+                const fs = x.fontSize ?? 48
+                const lines = text.split('\n')
+                const ow = Math.max(fs, Math.max(...lines.map(l => l.length)) * fs * 0.6)
+                const oh = lines.length * fs * 1.2
+                const k = x.base.w / (x.ow || ow)
+                return { ...x, text, ow, oh, base: { ...x.base, w: ow * k, h: oh * k } }
+              }))
+            }} />
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs text-neutral-400">Grosor letra
+              <select className="w-full" value={el.fontWeight ?? 600} onChange={e => setEl(x => ({ ...x, fontWeight: Number(e.target.value) }))}>
+                <option value={400}>Normal</option><option value={600}>Seminegrita</option><option value={800}>Negrita</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      )}
+
+      {el.type === 'polygon' && (
+        <div className="space-y-1.5">
+          <span className="panel-title">Polígono</span>
+          <div className="grid grid-cols-[72px_1fr] items-center gap-1">
+            <span className="text-xs text-neutral-400">Lados</span>
+            <Num value={el.sides ?? 6} min={3} max={40} onChange={v => setEl(x => ({ ...x, sides: Math.round(v) }))} />
+          </div>
+          <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={!!el.star} onChange={e => setEl(x => ({ ...x, star: e.target.checked }))} />Estrella</label>
+        </div>
+      )}
+
+      {el.type === 'line' && (
+        <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={!!el.arrow} onChange={e => setEl(x => ({ ...x, arrow: e.target.checked }))} />Punta de flecha</label>
+      )}
+
+      <div className="space-y-1.5">
+        <span className="panel-title">Aparece en pantalla</span>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-xs text-neutral-400">Desde el cuadro
+            <Num value={el.inFrame} min={0} max={el.outFrame} onChange={v => setEl(x => ({ ...x, inFrame: Math.round(v) }))} />
+          </label>
+          <label className="text-xs text-neutral-400">Hasta el cuadro
+            <Num value={el.outFrame} min={el.inFrame} max={project.frames - 1} onChange={v => setEl(x => ({ ...x, outFrame: Math.round(v) }))} />
+          </label>
+        </div>
+        <div className="flex gap-1">
+          <button className="btn text-xs flex-1" onClick={() => setEl(x => ({ ...x, inFrame: Math.min(frame, x.outFrame) }))}>Aparece aquí</button>
+          <button className="btn text-xs flex-1" onClick={() => setEl(x => ({ ...x, outFrame: Math.max(frame, x.inFrame) }))}>Desaparece aquí</button>
+        </div>
+      </div>
+    </div>
+    </KeyCtx.Provider>
+  )
+}
+
+function ProjectPanel(p: Props) {
+  const { project, commit, style, setStyle } = p
+  const secs = Math.round((project.frames / project.fps) * 100) / 100
+  return (
+    <div className="p-3 space-y-4">
+      <div className="space-y-1.5">
+        <span className="panel-title">Proyecto</span>
+        <input className="w-full font-semibold" value={project.name} onFocus={p.checkpoint} onChange={e => p.live({ ...project, name: e.target.value })} />
+        <div className="text-xs text-neutral-400">{project.width} × {project.height} px</div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-xs text-neutral-400">Cuadros por segundo
+            <select className="w-full" value={project.fps} onChange={e => commit(changeFps(project, Number(e.target.value)))}>
+              {[12, 24, 25, 30, 50, 60].map(f => <option key={f} value={f}>{f} fps</option>)}
+            </select>
+          </label>
+          <label className="text-xs text-neutral-400">Duración
+            <Num value={secs} min={0.1} step={0.5} suffix="s" onChange={v => {
+              const frames = Math.max(1, Math.round(v * project.fps))
+              commit({ ...project, frames, elements: project.elements.map(e => ({ ...e, outFrame: e.outFrame >= project.frames - 1 ? frames - 1 : Math.min(e.outFrame, frames - 1), inFrame: Math.min(e.inFrame, frames - 1) })) })
+            }} />
+          </label>
+        </div>
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-neutral-400">Fondo</span>
+          <input type="color" value={project.background ?? '#ffffff'} disabled={project.background === null} onChange={e => commit({ ...project, background: e.target.value })} />
+          <label className="flex items-center gap-1"><input type="checkbox" checked={project.background === null} onChange={e => commit({ ...project, background: e.target.checked ? null : '#ffffff' })} />transparente</label>
+        </div>
+        <p className="text-[11px] text-neutral-500">Con fondo transparente, la secuencia PNG se puede poner encima de un video en DaVinci.</p>
+      </div>
+
+      <div className="space-y-1.5">
+        <span className="panel-title">Estilo para lo nuevo</span>
+        <div className="flex items-center gap-3 text-xs">
+          <label className="flex items-center gap-1">Relleno <input type="color" value={style.fill} onChange={e => setStyle({ ...style, fill: e.target.value })} /></label>
+          <label className="flex items-center gap-1">Borde <input type="color" value={style.stroke} onChange={e => setStyle({ ...style, stroke: e.target.value })} /></label>
+        </div>
+        <div className="grid grid-cols-[72px_1fr] items-center gap-1">
+          <span className="text-xs text-neutral-400">Grosor</span>
+          <Num value={style.strokeWidth} min={0} onChange={v => setStyle({ ...style, strokeWidth: v })} />
+        </div>
+      </div>
+
+      <div className="text-[11px] text-neutral-500 space-y-1 border-t border-neutral-800 pt-3">
+        <div className="panel-title mb-1">Atajos</div>
+        <div><b>Espacio</b> reproducir · <b>← →</b> cuadro a cuadro (<b>Shift</b> ×10)</div>
+        <div><b>K</b> clave · <b>Supr</b> borrar · <b>Ctrl+D</b> duplicar</div>
+        <div><b>Ctrl+Z / Ctrl+Y</b> deshacer / rehacer</div>
+        <div><b>Ctrl+C / Ctrl+V</b> copiar / pegar (también pega SVG copiado de una IA)</div>
+        <div><b>V</b> seleccionar · <b>R</b> rectángulo · <b>E</b> elipse · <b>P</b> lápiz · <b>T</b> texto · <b>L</b> línea · <b>A</b> flecha</div>
+        <div><b>Ctrl + rueda</b> zoom del lienzo · <b>Shift</b> al arrastrar: proporción / eje</div>
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,488 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { uid } from './anim'
+import { deleteKeys, mapEl, toggleKey } from './edit'
+import { exportFramePng, exportMp4, exportPngSequence } from './exporter'
+import { AI_PROMPT, extractSvg, importSvg } from './importSvg'
+import Properties from './Properties'
+import Stage, { type Tool } from './Stage'
+import { download, getAudio, loadLocal, projectFile, putAudio, readProjectFile, saveLocal } from './storage'
+import Timeline, { type SelKey } from './Timeline'
+import type { El, Project } from './types'
+
+const blank = (name = 'Mi animación', width = 1920, height = 1080, fps = 30, secs = 5): Project => ({
+  name, width, height, fps, frames: Math.round(fps * secs), background: '#ffffff', elements: [], audio: null,
+})
+
+const TOOLS: [Tool, string, string][] = [
+  ['select', '➤', 'Seleccionar y mover (V)'],
+  ['rect', '▭', 'Rectángulo (R)'],
+  ['ellipse', '◯', 'Elipse (E)'],
+  ['polygon', '⬡', 'Polígono / estrella'],
+  ['line', '╱', 'Línea (L)'],
+  ['arrow', '➝', 'Flecha (A)'],
+  ['pen', '✎', 'Lápiz: dibujo libre (P)'],
+  ['text', 'T', 'Texto (T)'],
+]
+
+async function computePeaks(blob: Blob, fps: number): Promise<Float32Array> {
+  const ctx = new OfflineAudioContext(1, 44100, 44100)
+  const buf = await ctx.decodeAudioData(await blob.arrayBuffer())
+  const per = buf.sampleRate / fps
+  const n = Math.ceil(buf.length / per)
+  const out = new Float32Array(n)
+  const chans = Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i))
+  let max = 0
+  for (let i = 0; i < n; i++) {
+    let m = 0
+    const a = Math.floor(i * per), b = Math.min(buf.length, Math.floor((i + 1) * per))
+    for (const ch of chans) for (let j = a; j < b; j += 4) { const v = Math.abs(ch[j]); if (v > m) m = v }
+    out[i] = m
+    if (m > max) max = m
+  }
+  if (max > 0) for (let i = 0; i < n; i++) out[i] /= max
+  return out
+}
+
+export default function App() {
+  const [project, setProject] = useState<Project | null>(() => loadLocal())
+  const past = useRef<Project[]>([])
+  const future = useRef<Project[]>([])
+  const [, force] = useState(0)
+  const [frame, setFrameRaw] = useState(0)
+  const [selected, setSelectedRaw] = useState<string | null>(null)
+  const [selKey, setSelKey] = useState<SelKey | null>(null)
+  const [tool, setTool] = useState<Tool>('select')
+  const [autoKey, setAutoKey] = useState(true)
+  const [onion, setOnion] = useState(false)
+  const [loop, setLoop] = useState(true)
+  const [scrubAudio, setScrubAudio] = useState(true)
+  const [playing, setPlaying] = useState(false)
+  const [style, setStyle] = useState({ fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 4 })
+  const [audioBlob, setAudioBlob] = useState<Blob | null>(null)
+  const [peaks, setPeaks] = useState<Float32Array | null>(null)
+  const [dialog, setDialog] = useState<null | 'new' | 'svg' | 'export'>(() => (loadLocal() ? null : 'new'))
+  const [toast, setToast] = useState<string | null>(null)
+  const audioEl = useRef<HTMLAudioElement | null>(null)
+  const clip = useRef<El | null>(null)
+  const projRef = useRef(project)
+  projRef.current = project
+
+  const say = (m: string) => { setToast(m); setTimeout(() => setToast(t => (t === m ? null : t)), 3500) }
+
+  // --- Historial ---
+  const checkpoint = useCallback(() => {
+    if (!projRef.current) return
+    past.current.push(projRef.current)
+    if (past.current.length > 200) past.current.shift()
+    future.current = []
+  }, [])
+  const live = useCallback((p: Project) => { projRef.current = p; setProject(p) }, [])
+  const commit = useCallback((p: Project) => { checkpoint(); live(p) }, [checkpoint, live])
+  const undo = () => { const prev = past.current.pop(); if (prev && project) { future.current.push(project); live(prev); force(x => x + 1) } }
+  const redo = () => { const nx = future.current.pop(); if (nx && project) { past.current.push(project); live(nx); force(x => x + 1) } }
+
+  const setSelected = (id: string | null) => { setSelectedRaw(id); if (!id || selKey?.id !== id) setSelKey(null) }
+
+  // Guardado automático
+  useEffect(() => {
+    if (!project) return
+    const t = setTimeout(() => saveLocal(project), 400)
+    return () => clearTimeout(t)
+  }, [project])
+
+  // Audio guardado
+  useEffect(() => { getAudio().then(b => { if (b) setAudioBlob(b) }).catch(() => {}) }, [])
+  useEffect(() => {
+    if (!audioBlob) { audioEl.current = null; setPeaks(null); return }
+    const url = URL.createObjectURL(audioBlob)
+    const a = new Audio(url)
+    a.preload = 'auto'
+    audioEl.current = a
+    return () => { a.pause(); URL.revokeObjectURL(url) }
+  }, [audioBlob])
+  useEffect(() => {
+    if (!audioBlob || !project) return
+    computePeaks(audioBlob, project.fps).then(setPeaks).catch(() => say('No se pudo leer el audio.'))
+  }, [audioBlob, project?.fps]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // --- Reproducción ---
+  const frameRef = useRef(frame)
+  frameRef.current = frame
+  const scrubTimer = useRef<number | undefined>(undefined)
+  const setFrame = (f: number) => {
+    setFrameRaw(f)
+    const a = audioEl.current, p = projRef.current
+    if (!playing && scrubAudio && a && p?.audio) {
+      const t = (f - p.audio.offset) / p.fps
+      if (t >= 0 && t < a.duration) {
+        a.currentTime = t
+        a.volume = p.audio.volume
+        a.play().catch(() => {})
+        clearTimeout(scrubTimer.current)
+        scrubTimer.current = window.setTimeout(() => a.pause(), Math.max(60, 1000 / p.fps * 1.5))
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!playing || !project) return
+    const a = audioEl.current
+    const fps = project.fps
+    let startFrame = frameRef.current >= project.frames - 1 ? 0 : frameRef.current
+    let t0 = performance.now()
+    let audioTimer: number | undefined
+    const syncAudio = (f: number) => {
+      if (!a || !project.audio) return
+      a.pause()
+      clearTimeout(audioTimer)
+      a.volume = project.audio.volume
+      const t = (f - project.audio.offset) / fps
+      if (t >= 0) { if (t < a.duration) { a.currentTime = t; a.play().catch(() => {}) } }
+      else audioTimer = window.setTimeout(() => { a.currentTime = 0; a.play().catch(() => {}) }, -t * 1000)
+    }
+    syncAudio(startFrame)
+    let raf = 0
+    const tick = () => {
+      let f = startFrame + Math.floor(((performance.now() - t0) / 1000) * fps)
+      if (f >= project.frames) {
+        if (loop) { startFrame = 0; t0 = performance.now(); f = 0; syncAudio(0) }
+        else { setFrameRaw(project.frames - 1); setPlaying(false); return }
+      }
+      if (f !== frameRef.current) setFrameRaw(f)
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => { cancelAnimationFrame(raf); clearTimeout(audioTimer); a?.pause() }
+  }, [playing, loop, project?.fps, project?.frames, project?.audio?.offset]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const togglePlay = () => setPlaying(p => !p)
+
+  // --- Importar ---
+  const doImport = (text: string, split: boolean, name?: string) => {
+    if (!project) return
+    try {
+      const els = importSvg(text, project, split, name)
+      commit({ ...project, elements: [...project.elements, ...els] })
+      setSelected(els[els.length - 1].id)
+      say(els.length > 1 ? `Importado en ${els.length} capas` : 'SVG importado')
+      return true
+    } catch (e) { say((e as Error).message); return false }
+  }
+
+  const loadAudioFile = async (f: File) => {
+    if (!project) return
+    await putAudio(f).catch(() => {})
+    setAudioBlob(f)
+    commit({ ...project, audio: { name: f.name, offset: 0, volume: 1 } })
+  }
+  const removeAudio = async () => {
+    if (!project) return
+    await putAudio(null).catch(() => {})
+    setAudioBlob(null)
+    commit({ ...project, audio: null })
+  }
+
+  const openFile = async (f: File) => {
+    try {
+      if (f.name.toLowerCase().endsWith('.svg')) { doImport(await f.text(), true, f.name.replace(/\.svg$/i, '')); return }
+      if (f.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(f.name)) { loadAudioFile(f); return }
+      const { project: p, audio } = await readProjectFile(f)
+      past.current = []; future.current = []
+      live(p); setFrameRaw(0); setSelected(null)
+      await putAudio(audio).catch(() => {})
+      setAudioBlob(audio)
+      say('Proyecto abierto')
+    } catch (e) { say((e as Error).message) }
+  }
+
+  // --- Teclado y portapapeles ---
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || dialog) return
+      const p = projRef.current
+      if (!p) return
+      const ctrl = e.ctrlKey || e.metaKey
+      const sel = p.elements.find(x => x.id === selected)
+      if (e.key === ' ') { e.preventDefault(); togglePlay() }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); setFrame(Math.max(0, frameRef.current - (e.shiftKey ? 10 : 1))) }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); setFrame(Math.min(p.frames - 1, frameRef.current + (e.shiftKey ? 10 : 1))) }
+      else if (e.key === 'Home') setFrame(0)
+      else if (e.key === 'End') setFrame(p.frames - 1)
+      else if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }
+      else if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); redo() }
+      else if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); saveFile() }
+      else if (ctrl && e.key.toLowerCase() === 'd' && sel) {
+        e.preventDefault()
+        const c: El = { ...structuredClone(sel), id: uid(), name: sel.name + ' copia' }
+        c.base.x += 20; c.base.y += 20
+        commit({ ...p, elements: [...p.elements, c] }); setSelected(c.id)
+      }
+      else if (ctrl && e.key.toLowerCase() === 'c' && sel) clip.current = structuredClone(sel)
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && selKey && sel && selKey.id === sel.id) {
+        commit(mapEl(p, sel.id, x => deleteKeys(x, selKey.frame, selKey.prop))); setSelKey(null)
+      }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { commit({ ...p, elements: p.elements.filter(x => x.id !== sel.id) }); setSelected(null) }
+      else if (e.key === 'Escape') { setSelected(null); setTool('select') }
+      else if (!ctrl && e.key.toLowerCase() === 'k' && sel) commit(toggleKey(p, sel.id, ['x', 'y', 'w', 'h', 'rotation', 'opacity'], frameRef.current))
+      else if (!ctrl && !e.altKey) {
+        const map: Record<string, Tool> = { v: 'select', r: 'rect', e: 'ellipse', p: 'pen', t: 'text', l: 'line', a: 'arrow' }
+        const tl = map[e.key.toLowerCase()]
+        if (tl) setTool(tl)
+      }
+    }
+    const onPaste = (e: ClipboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || dialog) return
+      const p = projRef.current
+      if (!p) return
+      const text = e.clipboardData?.getData('text') ?? ''
+      if (extractSvg(text)) { e.preventDefault(); doImport(text, true); return }
+      const file = Array.from(e.clipboardData?.files ?? []).find(f => f.type === 'image/svg+xml')
+      if (file) { e.preventDefault(); file.text().then(s => doImport(s, true)); return }
+      if (clip.current) {
+        const c: El = { ...structuredClone(clip.current), id: uid(), name: clip.current.name + ' copia' }
+        c.base.x += 20; c.base.y += 20
+        commit({ ...p, elements: [...p.elements, c] }); setSelected(c.id)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('paste', onPaste)
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('paste', onPaste) }
+  })
+
+  const saveFile = async () => {
+    if (!project) return
+    download(await projectFile(project, audioBlob), `${project.name || 'animacion'}.anim.json`)
+  }
+
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  if (!project) return <NewDialog onCreate={p => { live(p); setDialog(null) }} />
+
+  const sel = project.elements.find(e => e.id === selected)
+
+  return (
+    <div
+      className="h-full flex flex-col"
+      onDragOver={e => e.preventDefault()}
+      onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f) }}
+    >
+      {/* Barra superior */}
+      <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-neutral-700 bg-neutral-800/60">
+        <span className="font-bold text-sky-400 mr-2">▶ Editor de animaciones</span>
+        <button className="btn" onClick={() => setDialog('new')}>Nuevo</button>
+        <button className="btn" onClick={() => fileInput.current?.click()} title="Proyecto (.anim.json), SVG o audio">Abrir…</button>
+        <button className="btn" onClick={saveFile} title="Ctrl+S">Guardar archivo</button>
+        <span className="w-px h-6 bg-neutral-700 mx-1" />
+        <button className="btn" onClick={() => setDialog('svg')}>Importar / pegar SVG</button>
+        <label className="btn cursor-pointer">
+          ♪ {project.audio ? 'Cambiar audio' : 'Agregar audio'}
+          <input type="file" accept="audio/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) loadAudioFile(f); e.target.value = '' }} />
+        </label>
+        {project.audio && (
+          <span className="flex items-center gap-1 text-xs">
+            <span className="text-neutral-400">vol</span>
+            <input type="range" min={0} max={1} step={0.05} value={project.audio.volume} className="w-16 p-0 border-0 bg-transparent" onChange={e => live({ ...project, audio: { ...project.audio!, volume: Number(e.target.value) } })} />
+            <button className="text-neutral-400 hover:text-red-400" title="Quitar audio" onClick={removeAudio}>✕</button>
+          </span>
+        )}
+        <span className="w-px h-6 bg-neutral-700 mx-1" />
+        <button className="btn" onClick={undo} disabled={!past.current.length} title="Ctrl+Z">↶</button>
+        <button className="btn" onClick={redo} disabled={!future.current.length} title="Ctrl+Y">↷</button>
+        <div className="flex-1" />
+        <button className="btn btn-primary" onClick={() => { setPlaying(false); setDialog('export') }}>Exportar…</button>
+        <input ref={fileInput} type="file" className="hidden" accept=".json,.svg,audio/*" onChange={e => { const f = e.target.files?.[0]; if (f) openFile(f); e.target.value = '' }} />
+      </div>
+
+      <div className="flex-1 flex min-h-0">
+        {/* Herramientas */}
+        <div className="w-11 flex flex-col items-center gap-1 py-2 border-r border-neutral-700 bg-neutral-900">
+          {TOOLS.map(([t, icon, label]) => (
+            <button key={t} className={`tool ${tool === t ? 'tool-on' : ''}`} title={label} onClick={() => setTool(t)}>{icon}</button>
+          ))}
+        </div>
+
+        <Stage
+          project={project} frame={frame} selected={selected} tool={tool} autoKey={autoKey} onion={onion} style={style}
+          setSelected={setSelected} setTool={setTool} checkpoint={checkpoint} live={live}
+        />
+
+        {/* Propiedades */}
+        <div className="w-72 border-l border-neutral-700 bg-neutral-900 overflow-y-auto">
+          <Properties
+            key={sel?.id ?? 'proyecto'}
+            project={project} frame={frame} selected={selected} setSelected={setSelected} selKey={selKey}
+            autoKey={autoKey} commit={commit} checkpoint={checkpoint} live={live} style={style} setStyle={setStyle}
+          />
+        </div>
+      </div>
+
+      <Timeline
+        project={project} frame={frame} setFrame={setFrame} selected={selected} setSelected={setSelected}
+        selKey={selKey} setSelKey={setSelKey} checkpoint={checkpoint} live={live} peaks={peaks}
+        playing={playing} togglePlay={togglePlay} loop={loop} setLoop={setLoop}
+        autoKey={autoKey} setAutoKey={setAutoKey} onion={onion} setOnion={setOnion}
+        scrubAudio={scrubAudio} setScrubAudio={setScrubAudio}
+      />
+
+      {dialog === 'new' && <NewDialog onCancel={() => setDialog(null)} onCreate={p => {
+        past.current = []; future.current = []
+        live(p); setFrameRaw(0); setSelected(null); setDialog(null)
+        putAudio(null).catch(() => {}); setAudioBlob(null)
+      }} />}
+      {dialog === 'svg' && <SvgDialog onCancel={() => setDialog(null)} onImport={(t, split) => { if (doImport(t, split)) setDialog(null) }} />}
+      {dialog === 'export' && <ExportDialog project={project} frame={frame} audio={audioBlob} onClose={() => setDialog(null)} />}
+
+      {toast && <div className="fixed bottom-80 left-1/2 -translate-x-1/2 bg-neutral-800 border border-neutral-600 rounded px-3 py-2 shadow-xl z-50">{toast}</div>}
+    </div>
+  )
+}
+
+function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose?: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 grid place-items-center p-4" onPointerDown={e => { if (e.target === e.currentTarget) onClose?.() }}>
+      <div className="bg-neutral-900 border border-neutral-700 rounded-lg shadow-2xl w-full max-w-lg p-5 space-y-4 max-h-full overflow-y-auto">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold">{title}</h2>
+          {onClose && <button className="text-neutral-400 hover:text-white" onClick={onClose}>✕</button>}
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function NewDialog({ onCreate, onCancel }: { onCreate: (p: Project) => void; onCancel?: () => void }) {
+  const [name, setName] = useState('Mi animación')
+  const [size, setSize] = useState('1920x1080')
+  const [fps, setFps] = useState(30)
+  const [secs, setSecs] = useState(5)
+  const [transparent, setTransparent] = useState(false)
+  const [w, h] = size.split('x').map(Number)
+  return (
+    <Modal title="Nueva animación" onClose={onCancel}>
+      <label className="block text-xs text-neutral-400">Nombre<input className="w-full mt-1" value={name} onChange={e => setName(e.target.value)} /></label>
+      <label className="block text-xs text-neutral-400">Tamaño
+        <select className="w-full mt-1" value={size} onChange={e => setSize(e.target.value)}>
+          <option value="1920x1080">1920 × 1080 · video horizontal (YouTube)</option>
+          <option value="3840x2160">3840 × 2160 · 4K horizontal</option>
+          <option value="1080x1920">1080 × 1920 · vertical (Shorts / Reels)</option>
+          <option value="1080x1080">1080 × 1080 · cuadrado</option>
+          <option value="1280x720">1280 × 720 · HD liviano</option>
+        </select>
+      </label>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block text-xs text-neutral-400">Cuadros por segundo
+          <select className="w-full mt-1" value={fps} onChange={e => setFps(Number(e.target.value))}>
+            {[12, 24, 25, 30, 50, 60].map(f => <option key={f} value={f}>{f} fps</option>)}
+          </select>
+        </label>
+        <label className="block text-xs text-neutral-400">Duración (segundos)
+          <input type="number" min={0.5} step={0.5} className="w-full mt-1" value={secs} onChange={e => setSecs(Number(e.target.value))} />
+        </label>
+      </div>
+      <p className="text-[11px] text-neutral-500 leading-relaxed">
+        Use los mismos fps que su proyecto de DaVinci para que los cuadros coincidan. Para verlos en DaVinci Resolve: menú
+        <b> Archivo → Configuración del proyecto → Configuración maestra → Velocidad de fotogramas de la línea de tiempo</b>. Si no lo ha cambiado, suele ser 24 o 30.
+        Se puede cambiar después sin perder la animación.
+      </p>
+      <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={transparent} onChange={e => setTransparent(e.target.checked)} />Fondo transparente (para poner la animación encima de un video)</label>
+      <div className="flex justify-end gap-2">
+        {onCancel && <button className="btn" onClick={onCancel}>Cancelar</button>}
+        <button className="btn btn-primary" onClick={() => onCreate({ ...blank(name, w, h, fps, Math.max(0.5, secs || 5)), background: transparent ? null : '#ffffff' })}>Crear</button>
+      </div>
+    </Modal>
+  )
+}
+
+function SvgDialog({ onImport, onCancel }: { onImport: (text: string, split: boolean) => void; onCancel: () => void }) {
+  const [text, setText] = useState('')
+  const [split, setSplit] = useState(true)
+  const [copied, setCopied] = useState(false)
+  return (
+    <Modal title="Importar o pegar SVG" onClose={onCancel}>
+      <div className="rounded border border-sky-800 bg-sky-950/40 p-3 space-y-2 text-xs">
+        <div className="font-semibold text-sky-300">¿Quiere que una IA lo dibuje?</div>
+        <p className="text-neutral-300">Copie esta instrucción, pégela en Claude (u otra IA), cambie lo que está entre corchetes y pegue aquí el SVG que le devuelva. También puede copiar el SVG y presionar <b>Ctrl+V</b> directamente sobre el editor.</p>
+        <button className="btn text-xs" onClick={() => { navigator.clipboard.writeText(AI_PROMPT); setCopied(true) }}>{copied ? '✓ Copiada' : 'Copiar instrucción para la IA'}</button>
+      </div>
+      <textarea className="w-full h-40 font-mono text-xs" placeholder="<svg viewBox=...>…</svg>" value={text} onChange={e => setText(e.target.value)} />
+      <div className="flex items-center gap-2 text-xs">
+        <label className="btn cursor-pointer">Elegir archivo .svg
+          <input type="file" accept=".svg,image/svg+xml" className="hidden" onChange={async e => { const f = e.target.files?.[0]; if (f) setText(await f.text()) }} />
+        </label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={split} onChange={e => setSplit(e.target.checked)} />Separar cada grupo en su propia capa</label>
+      </div>
+      <p className="text-[11px] text-neutral-500">Con las capas separadas puede animar cada parte del dibujo por su cuenta (por ejemplo, mover el núcleo y dejar quieta la membrana).</p>
+      <div className="flex justify-end gap-2">
+        <button className="btn" onClick={onCancel}>Cancelar</button>
+        <button className="btn btn-primary" disabled={!text.trim()} onClick={() => onImport(text, split)}>Importar</button>
+      </div>
+    </Modal>
+  )
+}
+
+function ExportDialog({ project, frame, audio, onClose }: { project: Project; frame: number; audio: Blob | null; onClose: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [prog, setProg] = useState(0)
+  const [scale, setScale] = useState(1)
+  const [bg, setBg] = useState(project.background !== null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const abort = useRef<AbortController | null>(null)
+  const fname = (project.name || 'animacion').replace(/[\\/:*?"<>|]/g, '')
+
+  const run = async (label: string, fn: (s: AbortSignal) => Promise<void>) => {
+    abort.current = new AbortController()
+    setBusy(label); setProg(0); setMsg(null)
+    try { await fn(abort.current.signal) } catch (e) { setMsg((e as Error).message) }
+    setBusy(null)
+  }
+  const onProgress = (d: number, t: number) => setProg(d / t)
+  const secs = (project.frames / project.fps).toFixed(1)
+
+  return (
+    <Modal title="Exportar" onClose={busy ? undefined : onClose}>
+      <div className="text-xs text-neutral-400">{project.frames} cuadros · {project.fps} fps · {secs} s</div>
+      <label className="block text-xs text-neutral-400">Resolución
+        <select className="w-full mt-1" value={scale} onChange={e => setScale(Number(e.target.value))} disabled={!!busy}>
+          <option value={1}>100 % · {project.width} × {project.height}</option>
+          <option value={0.5}>50 % · {Math.round(project.width / 2)} × {Math.round(project.height / 2)} (prueba rápida)</option>
+          {project.width <= 1920 && <option value={2}>200 % · {project.width * 2} × {project.height * 2}</option>}
+        </select>
+      </label>
+
+      <div className="space-y-2">
+        <div className="rounded border border-neutral-700 p-3 space-y-2">
+          <div className="font-semibold">Secuencia PNG (recomendado para DaVinci)</div>
+          <p className="text-xs text-neutral-400">Un .zip con una imagen por cuadro. En DaVinci, descomprima e importe la carpeta: la toma como un solo clip, cuadro por cuadro exacto y con transparencia.</p>
+          <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={bg} onChange={e => setBg(e.target.checked)} disabled={!!busy} />Incluir el fondo (desmarque para transparencia)</label>
+          <button className="btn btn-primary" disabled={!!busy} onClick={() => run('png', async s => download(await exportPngSequence(project, { scale, bg }, onProgress, s), `${fname}_png.zip`))}>Exportar secuencia PNG</button>
+        </div>
+        <div className="rounded border border-neutral-700 p-3 space-y-2">
+          <div className="font-semibold">Video MP4</div>
+          <p className="text-xs text-neutral-400">Para compartir o verlo rápido. Siempre con fondo{project.background === null ? ' (negro, porque el proyecto es transparente)' : ''}. Incluye el audio si el navegador puede codificarlo (Chrome o Edge).</p>
+          <button className="btn btn-primary" disabled={!!busy} onClick={() => run('mp4', async s => {
+            const r = await exportMp4(project, audio, { scale }, onProgress, s)
+            download(r.blob, `${fname}.mp4`)
+            if (audio && !r.audioIncluded) setMsg('El video se exportó sin audio: este navegador no pudo codificarlo.')
+          })}>Exportar MP4</button>
+        </div>
+        <div className="flex gap-2">
+          <button className="btn text-xs" disabled={!!busy} onClick={() => run('frame', async () => download(await exportFramePng(project, frame, bg), `${fname}_cuadro${frame}.png`))}>Cuadro actual (PNG)</button>
+        </div>
+      </div>
+
+      {busy && (
+        <div className="space-y-1">
+          <div className="h-2 rounded bg-neutral-800 overflow-hidden"><div className="h-full bg-sky-500 transition-all" style={{ width: `${prog * 100}%` }} /></div>
+          <div className="flex justify-between text-xs text-neutral-400">
+            <span>Exportando… {Math.round(prog * 100)} %</span>
+            <button className="hover:text-white" onClick={() => abort.current?.abort()}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      {msg && <div className="text-xs text-amber-300">{msg}</div>}
+    </Modal>
+  )
+}

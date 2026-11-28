@@ -1,0 +1,165 @@
+import type { AnimProp, Base, Ease, El, Keyframe, Project } from './types'
+
+export const uid = () => Math.random().toString(36).slice(2, 10)
+
+const easeFn: Record<Ease, (t: number) => number> = {
+  linear: t => t,
+  easeIn: t => t * t * t,
+  easeOut: t => 1 - Math.pow(1 - t, 3),
+  easeInOut: t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
+  hold: () => 0,
+}
+
+function hexToRgb(c: string): [number, number, number] | null {
+  let h = c.trim().replace('#', '')
+  if (h.length === 3) h = h.split('').map(x => x + x).join('')
+  if (!/^[0-9a-f]{6}$/i.test(h)) return null
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]
+}
+const toHex = (n: number) => Math.round(n).toString(16).padStart(2, '0')
+
+function lerpValue(a: number | string, b: number | string, t: number): number | string {
+  if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * t
+  const ca = hexToRgb(String(a)), cb = hexToRgb(String(b))
+  if (ca && cb) return '#' + ca.map((v, i) => toHex(v + (cb[i] - v) * t)).join('')
+  return t < 1 ? a : b
+}
+
+/** Valor de una pista en un cuadro. La curva de un tramo la define el fotograma de salida. */
+export function sampleTrack(kfs: Keyframe[], frame: number): number | string {
+  if (frame <= kfs[0].frame) return kfs[0].value
+  const last = kfs[kfs.length - 1]
+  if (frame >= last.frame) return last.value
+  for (let i = 0; i < kfs.length - 1; i++) {
+    const a = kfs[i], b = kfs[i + 1]
+    if (frame >= a.frame && frame < b.frame) {
+      const t = easeFn[a.ease]((frame - a.frame) / (b.frame - a.frame))
+      return lerpValue(a.value, b.value, t)
+    }
+  }
+  return last.value
+}
+
+export function propsAt(el: El, frame: number): Base {
+  const out = { ...el.base }
+  for (const k of Object.keys(el.tracks) as AnimProp[]) {
+    const t = el.tracks[k]
+    if (t && t.length) (out as Record<string, number | string>)[k] = sampleTrack(t, frame)
+  }
+  return out
+}
+
+export function setKeyframe(kfs: Keyframe[] | undefined, frame: number, value: number | string): Keyframe[] {
+  const list = (kfs ?? []).map(k => ({ ...k }))
+  const ex = list.find(k => k.frame === frame)
+  if (ex) ex.value = value
+  else list.push({ frame, value, ease: 'easeInOut' })
+  return list.sort((a, b) => a.frame - b.frame)
+}
+
+export function allKeyFrames(el: El): number[] {
+  const s = new Set<number>()
+  for (const t of Object.values(el.tracks)) t?.forEach(k => s.add(k.frame))
+  return [...s].sort((a, b) => a - b)
+}
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+export function polygonPoints(w: number, h: number, sides: number, star: boolean): string {
+  const n = Math.max(3, sides)
+  const pts: string[] = []
+  const count = star ? n * 2 : n
+  for (let i = 0; i < count; i++) {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / count
+    const r = star && i % 2 ? 0.45 : 1
+    pts.push(`${((Math.cos(a) * w) / 2) * r},${((Math.sin(a) * h) / 2) * r}`)
+  }
+  return pts.join(' ')
+}
+
+/** Dibuja un elemento como texto SVG en el cuadro indicado. */
+export function elementSVG(el: El, frame: number, extraAttr = ''): string {
+  if (!el.visible || frame < el.inFrame || frame > el.outFrame) return ''
+  const p = propsAt(el, frame)
+  const fill = el.noFill ? 'none' : p.fill
+  const draw = Math.max(0, Math.min(1, Number(p.draw)))
+  const dash = draw < 1 ? ` pathLength="1" stroke-dasharray="1" stroke-dashoffset="${1 - draw}"` : ''
+  const paint = `fill="${esc(String(fill))}" stroke="${esc(String(p.stroke))}" stroke-width="${p.strokeWidth}"${dash}`
+  const w = Math.max(1, p.w), h = Math.max(1, p.h)
+  let body = ''
+  switch (el.type) {
+    case 'rect':
+      body = `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" ${paint}/>`
+      break
+    case 'ellipse':
+      body = `<ellipse rx="${w / 2}" ry="${h / 2}" ${paint}/>`
+      break
+    case 'polygon':
+      body = `<polygon points="${polygonPoints(w, h, el.sides ?? 6, !!el.star)}" stroke-linejoin="round" ${paint}/>`
+      break
+    case 'line': {
+      const marker = el.arrow ? ` marker-end="url(#ah-${el.id})"` : ''
+      const defs = el.arrow
+        ? `<defs><marker id="ah-${el.id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${esc(String(p.stroke))}"/></marker></defs>`
+        : ''
+      body = `${defs}<line x1="${-w / 2}" y1="0" x2="${w / 2}" y2="0" stroke="${esc(String(p.stroke))}" stroke-width="${p.strokeWidth}" stroke-linecap="round"${dash}${marker}/>`
+      break
+    }
+    case 'path': {
+      const sx = w / (el.ow || w), sy = h / (el.oh || h)
+      body = `<g transform="scale(${sx} ${sy})"><path d="${el.d}" ${paint} vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></g>`
+      break
+    }
+    case 'text': {
+      const sx = w / (el.ow || w), sy = h / (el.oh || h)
+      const fs = el.fontSize ?? 48
+      const lines = (el.text ?? '').split('\n')
+      const top = -((lines.length - 1) * fs * 1.2) / 2
+      const tspans = lines.map((l, i) => `<tspan x="0" y="${top + i * fs * 1.2}">${esc(l) || ' '}</tspan>`).join('')
+      body = `<g transform="scale(${sx} ${sy})"><text text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif" font-size="${fs}" font-weight="${el.fontWeight ?? 600}" fill="${esc(String(p.fill))}" stroke="${p.strokeWidth > 0 ? esc(String(p.stroke)) : 'none'}" stroke-width="${p.strokeWidth}" paint-order="stroke">${tspans}</text></g>`
+      break
+    }
+    case 'svg':
+      body = `<svg x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" viewBox="${el.ox ?? 0} ${el.oy ?? 0} ${el.ow} ${el.oh}" preserveAspectRatio="none" overflow="visible">${el.svg}</svg>`
+      break
+  }
+  return `<g data-id="${el.id}" transform="translate(${p.x} ${p.y}) rotate(${p.rotation})" opacity="${p.opacity}"${extraAttr}>${body}</g>`
+}
+
+export function sceneSVG(project: Project, frame: number): string {
+  return project.elements.map(e => elementSVG(e, frame)).join('')
+}
+
+export function frameSVGDocument(project: Project, frame: number, withBg: boolean): string {
+  const bg = withBg && project.background ? `<rect width="100%" height="100%" fill="${esc(project.background)}"/>` : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${project.width}" height="${project.height}" viewBox="0 0 ${project.width} ${project.height}">${bg}${sceneSVG(project, frame)}</svg>`
+}
+
+export function newElement(type: El['type'], project: Project, extra: Partial<El> = {}, base: Partial<Base> = {}): El {
+  const names: Record<El['type'], string> = {
+    rect: 'Rectángulo', ellipse: 'Elipse', polygon: 'Polígono', line: 'Línea',
+    path: 'Trazo', text: 'Texto', svg: 'SVG',
+  }
+  const n = project.elements.filter(e => e.type === type).length + 1
+  return {
+    id: uid(),
+    name: `${names[type]} ${n}`,
+    type,
+    base: {
+      x: project.width / 2, y: project.height / 2, w: 200, h: 200, rotation: 0, opacity: 1,
+      fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 4, draw: 1, ...base,
+    },
+    tracks: {},
+    visible: true,
+    locked: false,
+    inFrame: 0,
+    outFrame: project.frames - 1,
+    ...extra,
+  }
+}
+
+export const fmtTime = (frame: number, fps: number) => {
+  const s = Math.floor(frame / fps)
+  const f = frame % fps
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}:${String(f).padStart(2, '0')}`
+}

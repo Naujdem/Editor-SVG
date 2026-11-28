@@ -1,0 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root { height: 100%; }
+body { @apply bg-neutral-900 text-neutral-200 select-none; font-family: system-ui, sans-serif; font-size: 13px; }
+input, select, textarea { @apply bg-neutral-800 border border-neutral-700 rounded px-1.5 py-0.5 text-neutral-100 outline-none; }
+input:focus, select:focus, textarea:focus { @apply border-sky-500; }
+input[type=color] { @apply p-0 h-6 w-8 cursor-pointer; }
+input[type=checkbox] { @apply w-auto; }
+.btn { @apply px-2 py-1 rounded bg-neutral-700 hover:bg-neutral-600 text-neutral-100 disabled:opacity-40; }
+.btn-primary { @apply bg-sky-600 hover:bg-sky-500; }
+.tool { @apply w-9 h-9 grid place-items-center rounded hover:bg-neutral-700 text-lg; }
+.tool-on { @apply bg-sky-700 hover:bg-sky-600; }
+.panel-title { @apply text-[11px] uppercase tracking-wide text-neutral-400 font-semibold; }
