@@ -5,14 +5,14 @@ export type Ease = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'hold' | 'cus
 /** Propiedades que se pueden animar con fotogramas clave. */
 export type AnimProp =
   | 'x' | 'y' | 'w' | 'h' | 'rotation' | 'opacity'
-  | 'fill' | 'stroke' | 'strokeWidth' | 'draw' | 'd' | 'blur' | 'sx' | 'sy'
+  | 'fill' | 'stroke' | 'strokeWidth' | 'draw' | 'd' | 'blur' | 'sx' | 'sy' | 'bright' | 'contrast' | 'sat' | 'hue'
 
-export const NUM_PROPS: AnimProp[] = ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'strokeWidth', 'draw', 'blur', 'sx', 'sy']
+export const NUM_PROPS: AnimProp[] = ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'strokeWidth', 'draw', 'blur', 'sx', 'sy', 'bright', 'contrast', 'sat', 'hue']
 export const COLOR_PROPS: AnimProp[] = ['fill', 'stroke']
 
 export const PROP_LABEL: Record<AnimProp, string> = {
   x: 'Posición X', y: 'Posición Y', w: 'Ancho', h: 'Alto', rotation: 'Rotación',
-  opacity: 'Opacidad', fill: 'Relleno', stroke: 'Borde', strokeWidth: 'Grosor', draw: 'Trazo dibujado', d: 'Forma', blur: 'Desenfoque', sx: 'Voltear ↔', sy: 'Voltear ↕',
+  opacity: 'Opacidad', fill: 'Relleno', stroke: 'Borde', strokeWidth: 'Grosor', draw: 'Trazo dibujado', d: 'Forma', blur: 'Desenfoque', sx: 'Voltear ↔', sy: 'Voltear ↕', bright: 'Brillo', contrast: 'Contraste', sat: 'Saturación', hue: 'Tono',
 }
 
 export interface Keyframe {
@@ -36,6 +36,11 @@ export interface Base {
   /** Espejo animable: 1 normal, −1 volteado; los valores de en medio se ven como si girara. */
   sx?: number
   sy?: number
+  /** Filtros (100 = normal; tono en grados). */
+  bright?: number
+  contrast?: number
+  sat?: number
+  hue?: number
 }
 
 export interface El {
@@ -75,6 +80,10 @@ export interface El {
   gradient?: { type: 'linear' | 'radial'; c2: string; angle: number }
   flipY?: boolean
   shadow?: boolean
+  /** Filtros fijos de un clic. */
+  grayscale?: boolean
+  sepia?: boolean
+  invert?: boolean
   blend?: 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'color-dodge' | 'difference'
   /** Esta capa no se ve: sirve de recorte (máscara) para otras. */
   asMask?: boolean

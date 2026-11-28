@@ -19,7 +19,7 @@ Editor de animaciones en SVG para hacer las animaciones de los videos de NaujCie
 - **Recorridos curvos**, **transformar una figura en otra**, **efectos rápidos** (aparecer, latir, rebotar, salir…) y textos que se escriben solos.
 - **Recorrido en bucle**: hacer que una capa recorra un círculo, una línea, un ocho o un trazo dibujado, con velocidad, duración y sentido.
 - **Pivote** (punto de anclaje) como en DaVinci: girar, crecer y voltear desde cualquier punto.
-- **Efectos de imagen**: espejo, sombra, desenfoque animable, modos de fusión y **recortes (máscaras)** que se pueden animar para revelar.
+- **Efectos de imagen**: filtros (brillo, contraste, saturación, tono, B/N, sepia), cambiar los colores de un dibujo, espejo, sombra, desenfoque animable, modos de fusión y **recortes (máscaras)** que se pueden animar para revelar.
 - **Cámara** animable para acercarse, seguir algo o girar la escena.
 - **Papel cebolla**, bucle, reproducción en tiempo real.
 - **Una pista de audio** con forma de onda por cuadro, arrastrable para cuadrarla, y audio al pasar cuadro a cuadro.

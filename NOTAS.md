@@ -63,4 +63,7 @@ Probado de punta a punta: estilos aislados, grupo animado con edición interna, 
 
 - Recorrido en bucle (`followPath.ts`): círculo, semicírculo, línea, cuadrado, triángulo, ocho, onda o una figura/trazo del lienzo (mismo nivel). Opciones: tamaño, segundos por vuelta, desde/hasta, al revés, ir y volver, girar con el camino, alrededor de donde está. Se hornea en claves de posición (y giro) a velocidad pareja; cerrados o de ida y vuelta usan recorrido curvo con ~24 claves por vuelta; abiertos que reinician usan ~60 claves rectas y salto al reiniciar (para que no haya picos). Con más de 40 claves la trayectoria no dibuja rombos.
 
+- Filtros: brillo, contraste, saturación y tono animables (`bright`, `contrast`, `sat`, `hue`; 100 = normal), y blanco y negro, sepia e invertir como casillas; «Quitar filtros».
+- Colores del dibujo (`colors.ts`): en capas SVG se listan los colores usados (atributos, style y <style>) como muestras; cambiar una reemplaza todas las partes de ese color. En fotos se usa tono/saturación.
+
 ## Ideas pendientes (en orden sugerido)

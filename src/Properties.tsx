@@ -2,6 +2,7 @@ import { createContext, useContext, useRef, useState } from 'react'
 import { EASE_BEZ, propsAt, subtree } from './anim'
 import { applyProps, changeFps, mapEl, removeTree, setDuration, setPivot, toggleKey } from './edit'
 import { MORPHABLE, morphInto } from './morph'
+import { listColors, replaceColor } from './colors'
 import { EFFECTS, applyEffect } from './effects'
 import { PATH_LABEL, applyFollow, type FollowOpts, type PathKind } from './followPath'
 import type { SelKey } from './Timeline'
@@ -372,6 +373,37 @@ export default function Properties(p: Props) {
             )
           })}
           <Row label="Desenfoque" k={['blur']}><Num value={Number(cur.blur ?? 0)} min={0} onChange={v => set({ blur: v })} suffix="px" /></Row>
+          <Row label="Brillo" k={['bright']}><Num value={Number(cur.bright ?? 100)} min={0} max={400} step={5} onChange={v => set({ bright: v })} suffix="%" /></Row>
+          <Row label="Contraste" k={['contrast']}><Num value={Number(cur.contrast ?? 100)} min={0} max={400} step={5} onChange={v => set({ contrast: v })} suffix="%" /></Row>
+          <Row label="Saturación" k={['sat']}><Num value={Number(cur.sat ?? 100)} min={0} max={400} step={10} onChange={v => set({ sat: v })} suffix="%" /></Row>
+          <Row label="Tono" k={['hue']}><Num value={Number(cur.hue ?? 0)} step={15} onChange={v => set({ hue: v })} suffix="°" /></Row>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+            <label className="flex items-center gap-1"><input type="checkbox" checked={!!el.grayscale} onChange={e => setEl(x => ({ ...x, grayscale: e.target.checked }))} />Blanco y negro</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={!!el.sepia} onChange={e => setEl(x => ({ ...x, sepia: e.target.checked }))} />Sepia</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={!!el.invert} onChange={e => setEl(x => ({ ...x, invert: e.target.checked }))} />Invertir</label>
+            <button className="text-neutral-400 hover:text-white underline" onClick={() => setEl(x => {
+              const tracks = { ...x.tracks }
+              for (const k of ['bright', 'contrast', 'sat', 'hue', 'blur'] as const) delete tracks[k]
+              return { ...x, tracks, grayscale: false, sepia: false, invert: false, base: { ...x.base, bright: 100, contrast: 100, sat: 100, hue: 0, blur: 0 } }
+            })}>Quitar filtros</button>
+          </div>
+          {el.type === 'svg' && (() => {
+            const cols = listColors(el.svg ?? '')
+            if (!cols.length) return <p className="text-[11px] text-neutral-500">{(el.svg ?? '').includes('<image') ? 'Es una foto: cambie sus colores con Tono, Saturación o Brillo.' : ''}</p>
+            return (
+              <div className="space-y-1">
+                <span className="text-xs text-neutral-400">Colores del dibujo (cambia todas las partes de ese color)</span>
+                <div className="flex flex-wrap gap-1">
+                  {cols.slice(0, 24).map((c, i) => (
+                    <input key={i} type="color" value={c.color} title={`${c.color} · ${c.count} parte(s)`}
+                      onFocus={p.checkpoint} onPointerDown={p.checkpoint}
+                      onChange={e => p.live(mapEl(project, el.id, x => ({ ...x, svg: replaceColor(x.svg ?? '', c.color, e.target.value) })))} />
+                  ))}
+                </div>
+                <p className="text-[10px] text-neutral-500">Para cambiar una sola parte que comparte color con otras, importe el dibujo con «Separar cada parte en su propia capa».</p>
+              </div>
+            )
+          })()}
           <div className="grid grid-cols-[72px_1fr] items-center gap-1">
             <span className="text-neutral-400 text-xs">Fusión</span>
             <select value={el.blend ?? 'normal'} onChange={e => setEl(x => ({ ...x, blend: e.target.value as El['blend'] }))}>

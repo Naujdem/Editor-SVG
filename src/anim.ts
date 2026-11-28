@@ -120,6 +120,10 @@ export function propsAt(el: El, frame: number): Base {
   if (out.sx === undefined) out.sx = 1
   if (out.sy === undefined) out.sy = 1
   if (out.blur === undefined) out.blur = 0
+  if (out.bright === undefined) out.bright = 100
+  if (out.contrast === undefined) out.contrast = 100
+  if (out.sat === undefined) out.sat = 100
+  if (out.hue === undefined) out.hue = 0
   for (const k of Object.keys(el.tracks) as AnimProp[]) {
     const t = el.tracks[k]
     if (!t || !t.length) continue
@@ -240,6 +244,14 @@ export function elementSVG(el: El, frame: number, all: El[] = [], asMaskShape = 
   const fx: string[] = []
   const blur = Number(p.blur ?? 0)
   if (blur > 0) fx.push(`blur(${blur}px)`)
+  const pct = (v: unknown) => Math.round(Number(v ?? 100) * 10) / 1000
+  if (Number(p.bright ?? 100) !== 100) fx.push(`brightness(${pct(p.bright)})`)
+  if (Number(p.contrast ?? 100) !== 100) fx.push(`contrast(${pct(p.contrast)})`)
+  if (Number(p.sat ?? 100) !== 100) fx.push(`saturate(${pct(p.sat)})`)
+  if (Number(p.hue ?? 0) !== 0) fx.push(`hue-rotate(${Number(p.hue)}deg)`)
+  if (el.grayscale) fx.push('grayscale(1)')
+  if (el.sepia) fx.push('sepia(1)')
+  if (el.invert) fx.push('invert(1)')
   if (el.shadow) fx.push(`drop-shadow(${Math.max(4, p.w / 40)}px ${Math.max(4, p.h / 40)}px ${Math.max(6, p.w / 25)}px rgba(0,0,0,.35))`)
   const style = [fx.length ? `filter:${fx.join(' ')}` : '', el.blend && el.blend !== 'normal' ? `mix-blend-mode:${el.blend}` : ''].filter(Boolean).join(';')
   const out = `<g data-id="${el.id}" transform="translate(${p.x} ${p.y}) rotate(${p.rotation})${flip}${piv}" opacity="${p.opacity}"${style ? ` style="${style}"` : ''}>${gradDef}${body}</g>`
