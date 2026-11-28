@@ -3,6 +3,7 @@ import { cloneTree, newElement, subtree } from './anim'
 import { copyAnim, setDuration, deleteKeys, groupEls, mapEl, pasteAnim, removeTree, toggleKey, ungroup, type AnimClip } from './edit'
 import { exportFramePng, exportHtml, exportMp4, exportPngSequence } from './exporter'
 import { buildPrompt, extractSvg, importSvg, type PromptOpts } from './importSvg'
+import { loadProjectFonts } from './fonts'
 import Library, { MIME, type Figura } from './Library'
 import Properties from './Properties'
 import Stage, { type Tool } from './Stage'
@@ -146,6 +147,14 @@ export default function App() {
     const ok = selection.filter(id => project.elements.some(e => e.id === id))
     if (ok.length !== selection.length) setSelection(ok)
   }, [project]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Fuentes de Google del proyecto (al abrir o recargar)
+  const fontsFor = useRef<string>('')
+  useEffect(() => {
+    if (!project) return
+    const key = project.elements.filter(e => e.type === 'text' && e.fontFamily).map(e => e.fontFamily).join(',')
+    if (key !== fontsFor.current) { fontsFor.current = key; loadProjectFonts(project) }
+  }, [project])
 
   // Guardado automático
   useEffect(() => {

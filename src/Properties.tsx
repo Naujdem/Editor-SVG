@@ -3,6 +3,7 @@ import { EASE_BEZ, propsAt, subtree } from './anim'
 import { applyProps, changeFps, mapEl, removeTree, setDuration, setPivot, toggleKey } from './edit'
 import { MORPHABLE, morphInto } from './morph'
 import { listColors, replaceColor } from './colors'
+import { FONTS, ensureFont, fontOf, measureText } from './fonts'
 import { EFFECTS, applyEffect } from './effects'
 import { PATH_LABEL, applyFollow, type FollowOpts, type PathKind } from './followPath'
 import type { SelKey } from './Timeline'
@@ -210,6 +211,7 @@ export default function Properties(p: Props) {
         </div>
       )}
 
+      {el.type === 'text' && <TextBox {...p} />}
       <EffectsBox {...p} />
       {!isCam && <FollowBox {...p} />}
       {isCam && <p className="text-[11px] text-orange-300/90">El recuadro naranja es lo que se graba al exportar. Muévalo, cambie «Acercar» o gírelo, con claves como cualquier capa. Con «Vista de cámara» (abajo del lienzo) ve el resultado. Para quitarla, ocúltela 👁 o bórrela.</p>}
@@ -289,32 +291,6 @@ export default function Properties(p: Props) {
           {hasStroke && <Row label="Grosor" k={['strokeWidth']}><Num value={cur.strokeWidth} min={0} onChange={v => set({ strokeWidth: v })} /></Row>}
           {hasStroke && <Row label={el.type === 'text' ? 'Escrito' : 'Dibujado'} k={['draw']}><Num value={cur.draw * 100} min={0} max={100} onChange={v => set({ draw: v / 100 })} suffix="%" /></Row>}
           {hasStroke && <p className="text-[11px] text-neutral-500">{el.type === 'text' ? '«Escrito» muestra el texto letra por letra (máquina de escribir): clave en 0 % y luego en 100 %.' : '«Dibujado» anima el contorno como si se trazara: clave en 0 % y luego en 100 %.'}</p>}
-        </div>
-      )}
-
-      {el.type === 'text' && (
-        <div className="space-y-1.5">
-          <span className="panel-title">Texto</span>
-          <textarea id="prop-text" rows={3} className="w-full" value={el.text}
-            onFocus={p.checkpoint}
-            onChange={e => {
-              const text = e.target.value
-              p.live(mapEl(project, el.id, x => {
-                const fs = x.fontSize ?? 48
-                const lines = text.split('\n')
-                const ow = Math.max(fs, Math.max(...lines.map(l => l.length)) * fs * 0.6)
-                const oh = lines.length * fs * 1.2
-                const k = x.base.w / (x.ow || ow)
-                return { ...x, text, ow, oh, base: { ...x.base, w: ow * k, h: oh * k } }
-              }))
-            }} />
-          <div className="grid grid-cols-2 gap-2">
-            <label className="text-xs text-neutral-400">Grosor letra
-              <select className="w-full" value={el.fontWeight ?? 600} onChange={e => setEl(x => ({ ...x, fontWeight: Number(e.target.value) }))}>
-                <option value={400}>Normal</option><option value={600}>Seminegrita</option><option value={800}>Negrita</option>
-              </select>
-            </label>
-          </div>
         </div>
       )}
 
@@ -671,6 +647,69 @@ function FollowBox(p: Props) {
         {err && <p className="text-[11px] text-amber-300">{err}</p>}
         <p className="text-[10px] text-neutral-500">Crea claves de posición (se ven en la trayectoria naranja). Para cambiarlo, ajuste y vuelva a aplicar: reemplaza las claves de ese tramo. Con «Un trazo o figura del lienzo» dibuje antes el camino con el lápiz o una figura; luego puede ocultarlo con 👁.</p>
       </>}
+    </div>
+  )
+}
+
+/** Todo lo del texto: contenido, fuente, tamaño, color, estilo, alineación y espaciado. */
+function TextBox(p: Props) {
+  const { project, frame, selected, commit, autoKey } = p
+  const el = project.elements.find(e => e.id === selected)!
+  const cur = propsAt(el, frame)
+  // Cambia el texto o su estilo y vuelve a medirlo; conserva la escala que tenga
+  const restyle = async (changes: Partial<El>, liveOnly = false) => {
+    const next = { ...el, ...changes }
+    // Al escribir se mide al instante (la fuente ya está cargada) para no mover el cursor
+    if (!liveOnly) await ensureFont(next.fontFamily, next.fontWeight ?? 600, !!next.italic)
+    const { ow, oh } = measureText(next)
+    const k = el.base.w / (el.ow || el.base.w)
+    const np = mapEl(project, el.id, x => ({ ...x, ...changes, ow, oh, base: { ...x.base, w: ow * k, h: oh * k } }))
+    if (liveOnly) p.live(np); else commit(np)
+  }
+  const tog = (on: boolean) => `btn text-xs px-2 ${on ? 'bg-sky-700 hover:bg-sky-600' : ''}`
+  return (
+    <div className="space-y-1.5">
+      <span className="panel-title">Texto</span>
+      <textarea id="prop-text" rows={3} className="w-full" value={el.text} onFocus={p.checkpoint}
+        style={{ fontFamily: fontOf(el.fontFamily).css, fontStyle: el.italic ? 'italic' : undefined }}
+        onChange={e => restyle({ text: e.target.value }, true)} />
+      <select className="w-full" value={el.fontFamily ?? 'Sistema'} style={{ fontFamily: fontOf(el.fontFamily).css }} onChange={e => restyle({ fontFamily: e.target.value === 'Sistema' ? undefined : e.target.value })}>
+        {(['Sistema', 'Google'] as const).map(gr => (
+          <optgroup key={gr} label={gr === 'Sistema' ? 'Fuentes del sistema' : 'Fuentes de Google (necesitan internet la primera vez)'}>
+            {FONTS.filter(f => f.group === gr).map(f => <option key={f.name} value={f.name} style={{ fontFamily: f.css }}>{f.name}</option>)}
+          </optgroup>
+        ))}
+      </select>
+      <div className="grid grid-cols-[72px_1fr] items-center gap-1">
+        <span className="text-neutral-400 text-xs">Tamaño</span>
+        <Num value={el.fontSize ?? 48} min={4} max={1000} step={2} suffix="px" onChange={v => restyle({ fontSize: v })} />
+        <span className="text-neutral-400 text-xs">Color</span>
+        <div className="flex items-center gap-2">
+          <input type="color" value={String(cur.fill)} onChange={e => commit(applyProps(project, el.id, { fill: e.target.value }, frame, autoKey))} />
+          <span className="text-[10px] text-neutral-500">Contorno y su grosor: en Apariencia</span>
+        </div>
+        <span className="text-neutral-400 text-xs">Grosor</span>
+        <select value={el.fontWeight ?? 600} onChange={e => restyle({ fontWeight: Number(e.target.value) })}>
+          <option value={300}>Fina</option><option value={400}>Normal</option><option value={600}>Seminegrita</option><option value={700}>Negrita</option><option value={900}>Extra negrita</option>
+        </select>
+      </div>
+      <div className="flex gap-1 flex-wrap">
+        <button className={tog((el.fontWeight ?? 600) >= 700)} title="Negrita" onClick={() => restyle({ fontWeight: (el.fontWeight ?? 600) >= 700 ? 400 : 700 })}><b>N</b></button>
+        <button className={tog(!!el.italic)} title="Cursiva" onClick={() => restyle({ italic: !el.italic })}><i>K</i></button>
+        <button className={tog(!!el.underline)} title="Subrayado" onClick={() => restyle({ underline: !el.underline })}><u>S</u></button>
+        <span className="w-2" />
+        {(['left', 'center', 'right'] as const).map(a => (
+          <button key={a} className={tog((el.align ?? 'center') === a)} title={a === 'left' ? 'Alinear a la izquierda' : a === 'right' ? 'Alinear a la derecha' : 'Centrar'} onClick={() => restyle({ align: a })}>
+            {a === 'left' ? '⯇≡' : a === 'right' ? '≡⯈' : '≡'}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-[72px_1fr] items-center gap-1">
+        <span className="text-neutral-400 text-xs">Entre letras</span>
+        <Num value={el.letterSpacing ?? 0} step={1} suffix="px" onChange={v => restyle({ letterSpacing: v })} />
+        <span className="text-neutral-400 text-xs">Entre líneas</span>
+        <Num value={el.lineHeight ?? 1.2} min={0.6} max={4} step={0.1} suffix="×" onChange={v => restyle({ lineHeight: v })} />
+      </div>
     </div>
   )
 }

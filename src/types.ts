@@ -64,6 +64,12 @@ export interface El {
   text?: string
   fontSize?: number
   fontWeight?: number
+  fontFamily?: string
+  italic?: boolean
+  underline?: boolean
+  align?: 'left' | 'center' | 'right'
+  letterSpacing?: number
+  lineHeight?: number
   svg?: string
   sides?: number
   star?: boolean

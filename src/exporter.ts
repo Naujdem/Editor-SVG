@@ -1,6 +1,7 @@
 import JSZip from 'jszip'
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer'
 import { frameSVGDocument, sceneSVG } from './anim'
+import { projectFontCSS } from './fonts'
 import type { Project } from './types'
 
 type Progress = (done: number, total: number) => void
@@ -15,11 +16,11 @@ function loadImage(svg: string): Promise<HTMLImageElement> {
   })
 }
 
-async function drawFrame(ctx: CanvasRenderingContext2D, p: Project, frame: number, bg: boolean) {
+async function drawFrame(ctx: CanvasRenderingContext2D, p: Project, frame: number, bg: boolean, fontCSS = '') {
   const { width: w, height: h } = ctx.canvas
   ctx.clearRect(0, 0, w, h)
   if (bg) { ctx.fillStyle = p.background || '#000000'; ctx.fillRect(0, 0, w, h) }
-  const img = await loadImage(frameSVGDocument(p, frame, false))
+  const img = await loadImage(frameSVGDocument(p, frame, false, fontCSS))
   ctx.drawImage(img, 0, 0, w, h)
 }
 
@@ -35,13 +36,14 @@ function canvasFor(p: Project, scale: number) {
 export async function exportPngSequence(p: Project, opts: { scale: number; bg: boolean }, onProgress: Progress, signal: AbortSignal): Promise<Blob> {
   const c = canvasFor(p, opts.scale)
   const ctx = c.getContext('2d')!
+  const fontCSS = await projectFontCSS(p)
   const zip = new JSZip()
   const safe = (p.name || 'animacion').replace(/[\\/:*?"<>|]/g, '').trim() || 'animacion'
   const folder = zip.folder(safe)!
   const digits = String(p.frames).length < 4 ? 4 : String(p.frames).length
   for (let f = 0; f < p.frames; f++) {
     if (signal.aborted) throw new Error('Cancelado')
-    await drawFrame(ctx, p, f, opts.bg)
+    await drawFrame(ctx, p, f, opts.bg, fontCSS)
     const blob = await new Promise<Blob>(r => c.toBlob(b => r(b!), 'image/png'))
     folder.file(`${safe.replace(/\s+/g, '_')}_${String(f).padStart(digits, '0')}.png`, blob)
     onProgress(f + 1, p.frames)
@@ -70,6 +72,7 @@ export async function exportMp4(p: Project, audioBlob: Blob | null, opts: { scal
   if (typeof VideoEncoder === 'undefined') throw new Error('Este navegador no permite exportar video. Use Chrome o Edge actualizados.')
   const c = canvasFor(p, opts.scale)
   const ctx = c.getContext('2d')!
+  const fontCSS = await projectFontCSS(p)
   const vcfg = await pickVideoCodec(c.width, c.height, p.fps)
   if (!vcfg) throw new Error('El navegador no tiene codificador H.264 para ese tamaño. Pruebe exportar al 50 %.')
 
@@ -111,7 +114,7 @@ export async function exportMp4(p: Project, audioBlob: Blob | null, opts: { scal
   for (let f = 0; f < p.frames; f++) {
     if (signal.aborted) throw new Error('Cancelado')
     if (failure) throw failure
-    await drawFrame(ctx, p, f, true)
+    await drawFrame(ctx, p, f, true, fontCSS)
     const vf = new VideoFrame(c, { timestamp: Math.round((f * 1e6) / p.fps), duration: Math.round(1e6 / p.fps) })
     venc.encode(vf, { keyFrame: f % (p.fps * 2) === 0 })
     vf.close()
@@ -142,7 +145,7 @@ export async function exportMp4(p: Project, audioBlob: Blob | null, opts: { scal
 
 export async function exportFramePng(p: Project, frame: number, bg: boolean): Promise<Blob> {
   const c = canvasFor(p, 1)
-  await drawFrame(c.getContext('2d')!, p, frame, bg)
+  await drawFrame(c.getContext('2d')!, p, frame, bg, await projectFontCSS(p))
   return new Promise(r => c.toBlob(b => r(b!), 'image/png'))
 }
 
@@ -175,8 +178,9 @@ export async function exportHtml(p: Project, audioBlob: Blob | null, onProgress:
   const audio = audioBlob && p.audio ? { src: await blobToDataUrl(audioBlob), offset: p.audio.offset / p.fps, volume: p.audio.volume } : null
   const data = JSON.stringify({ w: p.width, h: p.height, fps: p.fps, bg: p.background, frames: uniq, seq, audio, imgs }).replace(/</g, '\\u003c')
   const title = (p.name || 'Animación').replace(/</g, '&lt;')
+  const fontCSS = (await projectFontCSS(p)).replace(/<\/style/gi, '')
   const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-<style>html,body{margin:0;height:100%;background:#111;font-family:system-ui,sans-serif}#w{height:100%;display:flex;flex-direction:column}#s{flex:1;display:grid;place-items:center;min-height:0}svg{max-width:100%;max-height:100%;cursor:pointer}#c{display:flex;gap:8px;align-items:center;padding:6px 10px;background:#222;color:#ddd}#c button{background:#0284c7;color:#fff;border:0;border-radius:4px;padding:4px 12px;font-size:15px;cursor:pointer}#c input{flex:1}</style></head>
+<style>${fontCSS}</style><style>html,body{margin:0;height:100%;background:#111;font-family:system-ui,sans-serif}#w{height:100%;display:flex;flex-direction:column}#s{flex:1;display:grid;place-items:center;min-height:0}svg{max-width:100%;max-height:100%;cursor:pointer}#c{display:flex;gap:8px;align-items:center;padding:6px 10px;background:#222;color:#ddd}#c button{background:#0284c7;color:#fff;border:0;border-radius:4px;padding:4px 12px;font-size:15px;cursor:pointer}#c input{flex:1}</style></head>
 <body><div id="w"><div id="s"></div><div id="c"><button id="pl">▶</button><input id="r" type="range" min="0" value="0"><span id="t"></span><label><input id="lp" type="checkbox" checked> bucle</label></div></div>
 <script>
 const D=${data};

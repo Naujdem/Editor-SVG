@@ -1,4 +1,5 @@
 import { interpolate } from 'flubber'
+import { fontOf } from './fonts'
 import type { AnimProp, Base, Ease, El, Keyframe, Project } from './types'
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
@@ -218,9 +219,14 @@ export function elementSVG(el: El, frame: number, all: El[] = [], asMaskShape = 
       if (draw < 1) shown = shown.slice(0, Math.round(shown.length * draw))
       const lines = shown.split('\n')
       const allLines = (el.text ?? '').split('\n')
-      const top = -((allLines.length - 1) * fs * 1.2) / 2
-      const tspans = lines.map((l, i) => `<tspan x="0" y="${top + i * fs * 1.2}">${esc(l) || ' '}</tspan>`).join('')
-      body = `<g transform="scale(${sx} ${sy})"><text text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif" font-size="${fs}" font-weight="${el.fontWeight ?? 600}" fill="${tfill}" stroke="${p.strokeWidth > 0 ? esc(String(p.stroke)) : 'none'}" stroke-width="${p.strokeWidth}" paint-order="stroke">${tspans}</text></g>`
+      const lh = fs * (el.lineHeight ?? 1.2)
+      const top = -((allLines.length - 1) * lh) / 2
+      const ow = el.ow || w
+      const tx = el.align === 'left' ? -ow / 2 : el.align === 'right' ? ow / 2 : 0
+      const anchor = el.align === 'left' ? 'start' : el.align === 'right' ? 'end' : 'middle'
+      const tspans = lines.map((l, i) => `<tspan x="${tx}" y="${top + i * lh}">${esc(l) || ' '}</tspan>`).join('')
+      const extra = `${el.italic ? ' font-style="italic"' : ''}${el.underline ? ' text-decoration="underline"' : ''}${el.letterSpacing ? ` letter-spacing="${el.letterSpacing}"` : ''}`
+      body = `<g transform="scale(${sx} ${sy})"><text text-anchor="${anchor}" dominant-baseline="central" font-family="${fontOf(el.fontFamily).css}" font-size="${fs}" font-weight="${el.fontWeight ?? 600}"${extra} fill="${tfill}" stroke="${p.strokeWidth > 0 ? esc(String(p.stroke)) : 'none'}" stroke-width="${p.strokeWidth}" paint-order="stroke">${tspans}</text></g>`
       break
     }
     case 'camera':
@@ -288,9 +294,9 @@ export function sceneSVG(project: Project, frame: number, throughCamera = true):
   return t ? `<g transform="${t}">${body}</g>` : body
 }
 
-export function frameSVGDocument(project: Project, frame: number, withBg: boolean): string {
+export function frameSVGDocument(project: Project, frame: number, withBg: boolean, fontCSS = ''): string {
   const bg = withBg && project.background ? `<rect width="100%" height="100%" fill="${esc(project.background)}"/>` : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${project.width}" height="${project.height}" viewBox="0 0 ${project.width} ${project.height}">${bg}${sceneSVG(project, frame)}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${project.width}" height="${project.height}" viewBox="0 0 ${project.width} ${project.height}">${fontCSS ? `<defs><style>${fontCSS}</style></defs>` : ''}${bg}${sceneSVG(project, frame)}</svg>`
 }
 
 export function newElement(type: El['type'], project: Project, extra: Partial<El> = {}, base: Partial<Base> = {}): El {

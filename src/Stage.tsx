@@ -229,7 +229,7 @@ export default function Stage(props: Props) {
     const baseStyle = { fill: style.fill, stroke: style.stroke, strokeWidth: style.strokeWidth, x, y, w: 1, h: 1 }
     if (tool === 'text') {
       const fs = 64
-      el = newElement('text', p, { text: 'Texto', fontSize: fs, fontWeight: 600, ow: fs * 2.6, oh: fs * 1.2 }, { ...baseStyle, w: fs * 2.6, h: fs * 1.2, fill: style.stroke === 'none' ? '#ffffff' : style.fill, strokeWidth: 0 })
+      el = newElement('text', p, { text: 'Texto', fontSize: fs, fontWeight: 600, ow: fs * 2.6, oh: fs * 1.2 }, { ...baseStyle, w: fs * 2.6, h: fs * 1.2, fill: style.stroke === 'none' ? '#0f172a' : style.stroke, strokeWidth: 0 })
       live({ ...p, elements: [...p.elements, el] })
       setSelected(el.id)
       setTool('select')

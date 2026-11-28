@@ -66,4 +66,6 @@ Probado de punta a punta: estilos aislados, grupo animado con edición interna, 
 - Filtros: brillo, contraste, saturación y tono animables (`bright`, `contrast`, `sat`, `hue`; 100 = normal), y blanco y negro, sepia e invertir como casillas; «Quitar filtros».
 - Colores del dibujo (`colors.ts`): en capas SVG se listan los colores usados (atributos, style y <style>) como muestras; cambiar una reemplaza todas las partes de ese color. En fotos se usa tono/saturación.
 
+- Texto completo (`TextBox` en Properties, `fonts.ts`): fuentes del sistema y de Google Fonts (se cargan con <link> y se meten como data: en cada cuadro exportado y en el HTML, porque un SVG dibujado como imagen no descarga fuentes), tamaño, color, grosor, negrita, cursiva, subrayado, alineación, espacio entre letras y entre líneas. El texto se mide con la fuente real (canvas measureText). Sin internet, las fuentes de Google caen a la de respaldo. No se pudo probar Google Fonts desde el entorno de pruebas (sin acceso a esa red).
+
 ## Ideas pendientes (en orden sugerido)
