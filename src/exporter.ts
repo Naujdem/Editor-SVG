@@ -1,6 +1,6 @@
 import JSZip from 'jszip'
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer'
-import { frameSVGDocument } from './anim'
+import { frameSVGDocument, sceneSVG } from './anim'
 import type { Project } from './types'
 
 type Progress = (done: number, total: number) => void
@@ -143,4 +143,46 @@ export async function exportFramePng(p: Project, frame: number, bg: boolean): Pr
   const c = canvasFor(p, 1)
   await drawFrame(c.getContext('2d')!, p, frame, bg)
   return new Promise(r => c.toBlob(b => r(b!), 'image/png'))
+}
+
+const blobToDataUrl = (b: Blob) => new Promise<string>(res => { const r = new FileReader(); r.onload = () => res(r.result as string); r.readAsDataURL(b) })
+
+/**
+ * Página web de un solo archivo que reproduce la animación (con audio).
+ * Cada cuadro va ya dibujado; los cuadros repetidos se guardan una sola vez.
+ */
+export async function exportHtml(p: Project, audioBlob: Blob | null, onProgress: Progress): Promise<Blob> {
+  const uniq: string[] = []
+  const index = new Map<string, number>()
+  const seq: number[] = []
+  for (let f = 0; f < p.frames; f++) {
+    const svg = sceneSVG(p, f)
+    let i = index.get(svg)
+    if (i === undefined) { i = uniq.length; uniq.push(svg); index.set(svg, i) }
+    seq.push(i)
+    if (f % 10 === 0) { onProgress(f + 1, p.frames); await new Promise(r => setTimeout(r, 0)) }
+  }
+  const audio = audioBlob && p.audio ? { src: await blobToDataUrl(audioBlob), offset: p.audio.offset / p.fps, volume: p.audio.volume } : null
+  const data = JSON.stringify({ w: p.width, h: p.height, fps: p.fps, bg: p.background, frames: uniq, seq, audio }).replace(/</g, '\\u003c')
+  const title = (p.name || 'Animación').replace(/</g, '&lt;')
+  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+<style>html,body{margin:0;height:100%;background:#111;font-family:system-ui,sans-serif}#w{height:100%;display:flex;flex-direction:column}#s{flex:1;display:grid;place-items:center;min-height:0}svg{max-width:100%;max-height:100%;cursor:pointer}#c{display:flex;gap:8px;align-items:center;padding:6px 10px;background:#222;color:#ddd}#c button{background:#0284c7;color:#fff;border:0;border-radius:4px;padding:4px 12px;font-size:15px;cursor:pointer}#c input{flex:1}</style></head>
+<body><div id="w"><div id="s"></div><div id="c"><button id="pl">▶</button><input id="r" type="range" min="0" value="0"><span id="t"></span><label><input id="lp" type="checkbox" checked> bucle</label></div></div>
+<script>
+const D=${data};
+const s=document.getElementById('s'),r=document.getElementById('r'),pl=document.getElementById('pl'),t=document.getElementById('t'),lp=document.getElementById('lp');
+s.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+D.w+' '+D.h+'" width="'+D.w+'" height="'+D.h+'">'+(D.bg?'<rect width="100%" height="100%" fill="'+D.bg+'"/>':'')+'<g id="g"></g></svg>';
+const g=document.getElementById('g');r.max=D.seq.length-1;
+let f=0,on=false,t0=0,f0=0,last=-1;const a=D.audio?new Audio(D.audio.src):null;if(a)a.volume=D.audio.volume;
+function show(n){f=n;r.value=n;const i=D.seq[n];if(i!==last){g.innerHTML=D.frames[i];last=i}t.textContent=(n/D.fps).toFixed(1)+' s'}
+function au(){if(!a)return;a.pause();const x=f/D.fps-D.audio.offset;if(on&&x>=0&&x<a.duration){a.currentTime=x;a.play().catch(()=>{})}}
+function tick(){if(!on)return;let n=f0+Math.floor((performance.now()-t0)/1000*D.fps);if(n>=D.seq.length){if(lp.checked){f0=0;t0=performance.now();n=0;show(0);au()}else{show(D.seq.length-1);stop();return}}if(n!==f)show(n);
+if(a&&on&&a.paused&&n/D.fps-D.audio.offset>=0&&n/D.fps-D.audio.offset<a.duration-0.05)au();requestAnimationFrame(tick)}
+function play(){if(f>=D.seq.length-1)show(0);on=true;f0=f;t0=performance.now();pl.textContent='⏸';au();requestAnimationFrame(tick)}
+function stop(){on=false;pl.textContent='▶';if(a)a.pause()}
+pl.onclick=()=>on?stop():play();s.onclick=()=>on?stop():play();r.oninput=()=>{stop();show(+r.value)};
+document.addEventListener('keydown',e=>{if(e.key===' '){e.preventDefault();on?stop():play()}});
+show(0);
+</script></body></html>`
+  return new Blob([html], { type: 'text/html' })
 }

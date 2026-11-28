@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cloneTree, newElement, subtree } from './anim'
 import { deleteKeys, groupEls, mapEl, removeTree, toggleKey, ungroup } from './edit'
-import { exportFramePng, exportMp4, exportPngSequence } from './exporter'
+import { exportFramePng, exportHtml, exportMp4, exportPngSequence } from './exporter'
 import { AI_PROMPT, extractSvg, importSvg } from './importSvg'
 import Library, { MIME, type Figura } from './Library'
 import Properties from './Properties'
@@ -575,6 +575,11 @@ function ExportDialog({ project, frame, audio, onClose }: { project: Project; fr
             download(r.blob, `${fname}.mp4`)
             if (audio && !r.audioIncluded) setMsg('El video se exportó sin audio: este navegador no pudo codificarlo.')
           })}>Exportar MP4</button>
+        </div>
+        <div className="rounded border border-neutral-700 p-3 space-y-2">
+          <div className="font-semibold">Página web (HTML)</div>
+          <p className="text-xs text-neutral-400">Un solo archivo que reproduce la animación con su audio en cualquier navegador, sin perder calidad al acercar. Sirve para 100ciencias, Genially o una presentación.</p>
+          <button className="btn btn-primary" disabled={!!busy} onClick={() => run('html', async () => download(await exportHtml(project, audio, onProgress), `${fname}.html`))}>Exportar HTML</button>
         </div>
         <div className="flex gap-2">
           <button className="btn text-xs" disabled={!!busy} onClick={() => run('frame', async () => download(await exportFramePng(project, frame, bg), `${fname}_cuadro${frame}.png`))}>Cuadro actual (PNG)</button>
