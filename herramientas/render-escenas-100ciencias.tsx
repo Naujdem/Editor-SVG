@@ -26,6 +26,8 @@ const visit = (o: any, ctx: { titulo?: string }, grupo: string, tema: string) =>
         const m = s.match(/<svg[\s\S]*<\/svg>/)
         if (!m) continue
         s = m[0].replace(/<rect x="-1500" y="-1500" width="3400" height="3300"[^>]*>(<\/rect>)?/g, '')
+          // puntos de avance de las escenas con zoom
+          .replace(/<circle cx="[\d.]+" cy="2[789]\d(?:\.\d+)?" r="(?:3\.5|4|5)"[^>]*style="transition:all 0\.5s"><\/circle>/g, '')
         if (seen.has(s)) continue
         seen.add(s)
         items.push({ id: `${o.id}-${f.id}`, nombre: f.nombre || titulo || o.id, grupo, svg: s, tema })

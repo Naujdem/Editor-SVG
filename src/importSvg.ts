@@ -20,6 +20,31 @@ function prefixIds(root: Element, prefix: string) {
   })
 }
 
+/**
+ * Los <style> de un SVG metido en la página afectan a todo el documento: se renombran sus clases
+ * y cada regla se limita a este dibujo, para que dos SVG con «.cls-1» no se pisen los colores.
+ */
+function scopeStyles(root: Element, prefix: string): boolean {
+  const styles = Array.from(root.querySelectorAll('style'))
+  if (!styles.length) return false
+  const classes = new Set<string>()
+  root.querySelectorAll('[class]').forEach(n => {
+    const list = (n.getAttribute('class') || '').split(/\s+/).filter(Boolean)
+    list.forEach(c => classes.add(c))
+    n.setAttribute('class', list.map(c => prefix + c).join(' '))
+  })
+  const scope = `.${prefix}scope`
+  for (const st of styles) {
+    let css = st.textContent || ''
+    css = css.replace(/\.(-?[_a-zA-Z][\w-]*)/g, (m, c) => (classes.has(c) ? '.' + prefix + c : m))
+    // Cada selector queda dentro del dibujo (las reglas @ se dejan igual)
+    css = css.replace(/(^|})\s*([^@{}][^{}]*)\{/g, (_m, close, sel: string) =>
+      `${close} ${sel.split(',').map(x => `${scope} ${x.trim()}`).join(', ')} {`)
+    st.textContent = css
+  }
+  return true
+}
+
 function cleanup(root: Element) {
   root.querySelectorAll('script, foreignObject').forEach(n => n.remove())
   const all = [root, ...Array.from(root.querySelectorAll('*'))]
@@ -81,9 +106,11 @@ export function importSvg(text: string, project: Project, split: boolean, name =
     const make = (inner: string, box: { x: number; y: number; w: number; h: number }, label: string): El => {
       const holder = document.createElementNS('http://www.w3.org/2000/svg', 'g')
       holder.innerHTML = inner
-      prefixIds(holder, 'i' + uid() + '-')
+      const prefix = 'i' + uid() + '-'
+      prefixIds(holder, prefix)
+      const scoped = scopeStyles(holder, prefix)
       return newElement('svg', project, {
-        name: label, svg: holder.innerHTML, ox: box.x, oy: box.y, ow: box.w, oh: box.h,
+        name: label, svg: scoped ? `<g class="${prefix}scope">${holder.innerHTML}</g>` : holder.innerHTML, ox: box.x, oy: box.y, ow: box.w, oh: box.h,
       }, {
         x: cx + (box.x + box.w / 2 - (vx + vw / 2)) * s,
         y: cy + (box.y + box.h / 2 - (vy + vh / 2)) * s,

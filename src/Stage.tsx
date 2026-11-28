@@ -115,6 +115,10 @@ export default function Stage(props: Props) {
   const camScale = viewCam ? project.width / Math.max(1, propsAt(cam!, frame).w) : 1
   const ui = 1 / (scale * camScale) // tamaño de los controles independiente del zoom
 
+  const groupScale = (el: El) => ancestors(el, project.elements).reduce((k, g) => {
+    const q = propsAt(g, frame)
+    return k * Math.max(0.01, (q.w / (g.ow || q.w) + q.h / (g.oh || q.h)) / 2)
+  }, 1)
   const roots = project.elements.filter(e => !e.parent && !(viewCam && e.type === 'camera'))
   const scene = useMemo(() => {
     let s = ''
@@ -317,6 +321,35 @@ export default function Stage(props: Props) {
     drag.current = null
     const p = projRef.current
     if (!d) return
+    if (d.kind === 'node' && d.started) {
+      // Reajustar el recuadro a la nueva forma (si la forma no está animada)
+      const el = p.elements.find(q => q.id === d.id)
+      if (el && el.d && !el.tracks.d?.length) {
+        const tmp = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+        tmp.setAttribute('d', el.d)
+        svgRef.current!.appendChild(tmp)
+        const b = tmp.getBBox()
+        tmp.remove()
+        if (b.width > 0 && b.height > 0) {
+          const cx = b.x + b.width / 2, cy = b.y + b.height / 2
+          const sx = el.base.w / (el.ow || el.base.w), sy = el.base.h / (el.oh || el.base.h)
+          let k = -1
+          const nd = el.d.replace(/-?\d*\.?\d+(?:e-?\d+)?/gi, m => { k++; return String(Math.round((Number(m) - (k % 2 ? cy : cx)) * 10) / 10) })
+          const r = (el.base.rotation * Math.PI) / 180
+          const ox = cx * sx, oy = cy * sy
+          live(mapEl(p, d.id, q => ({
+            ...q, d: nd, ow: b.width, oh: b.height,
+            base: { ...q.base, w: b.width * sx, h: b.height * sy, x: q.base.x + ox * Math.cos(r) - oy * Math.sin(r), y: q.base.y + ox * Math.sin(r) + oy * Math.cos(r) },
+            tracks: {
+              ...q.tracks,
+              ...(q.tracks.x ? { x: q.tracks.x.map(kf => ({ ...kf, value: Number(kf.value) + ox * Math.cos(r) - oy * Math.sin(r) })) } : {}),
+              ...(q.tracks.y ? { y: q.tracks.y.map(kf => ({ ...kf, value: Number(kf.value) + ox * Math.sin(r) + oy * Math.cos(r) })) } : {}),
+            },
+          })))
+        }
+      }
+      return
+    }
     if (d.kind === 'band') {
       setBand(null)
       if (band && (band[2] > 3 || band[3] > 3)) {
@@ -407,6 +440,7 @@ export default function Stage(props: Props) {
             for (let f = selEl.inFrame; f <= selEl.outFrame; f++) { const c = propsAt(selEl, f); pts.push(`${c.x},${c.y}`) }
             const keys = [...new Set([...(selEl.tracks.x ?? []), ...(selEl.tracks.y ?? [])].map(k => k.frame))].filter(f => f >= selEl.inFrame && f <= selEl.outFrame)
             const step = Math.max(1, Math.round(project.fps / 6))
+            const ui = 1 / (scale * camScale * groupScale(selEl)) // eslint-disable-line @typescript-eslint/no-shadow
             return (
               <g transform={ancestorTransform(selEl, project.elements, frame)}>
                 <polyline points={pts.join(' ')} fill="none" stroke="#f59e0b" strokeWidth={2 * ui} strokeDasharray={`${6 * ui} ${5 * ui}`} vectorEffect="non-scaling-stroke" pointerEvents="none" />
@@ -422,6 +456,7 @@ export default function Stage(props: Props) {
             const pts = nodesOf(selProps.d ?? selEl.d ?? '')
             if (!pts) return null
             const sx = selProps.w / (selEl.ow || selProps.w), sy = selProps.h / (selEl.oh || selProps.h)
+            const ui = 1 / (scale * camScale * groupScale(selEl))
             return (
               <g transform={`${ancestorTransform(selEl, project.elements, frame)} translate(${selProps.x} ${selProps.y}) rotate(${selProps.rotation})`}>
                 {pts.map(([px, py], i) => (
@@ -430,20 +465,24 @@ export default function Stage(props: Props) {
               </g>
             )
           })()}
-          {selEl && selProps && selVisible && (
-            <g transform={`${ancestorTransform(selEl, project.elements, frame)} translate(${selProps.x} ${selProps.y}) rotate(${selProps.rotation})`}>
-              <rect x={-selProps.w / 2} y={-selProps.h / 2} width={selProps.w} height={selProps.h} fill="none" stroke="#0ea5e9" strokeWidth={1.5 * ui} strokeDasharray={`${6 * ui} ${4 * ui}`} pointerEvents="none" />
-              {!selEl.locked && selection.length <= 1 && !ancestors(selEl, project.elements).length && (
-                <>
-                  <line x1={0} y1={-selProps.h / 2} x2={0} y2={-selProps.h / 2 - 28 * ui} stroke="#0ea5e9" strokeWidth={1.5 * ui} pointerEvents="none" />
-                  <circle data-handle="rot" cx={0} cy={-selProps.h / 2 - 28 * ui} r={7 * ui} fill="#fff" stroke="#0ea5e9" strokeWidth={2 * ui} style={{ cursor: 'grab' }} />
-                  {[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => (
-                    <rect key={`${sx}${sy}`} data-handle="size" x={(sx * selProps.w) / 2 - 6 * ui} y={(sy * selProps.h) / 2 - 6 * ui} width={12 * ui} height={12 * ui} fill="#fff" stroke="#0ea5e9" strokeWidth={2 * ui} style={{ cursor: 'nwse-resize' }} />
-                  ))}
-                </>
-              )}
-            </g>
-          )}
+          {selEl && selProps && selVisible && (() => {
+            // Dentro de grupos escalados, los controles se compensan para verse del mismo tamaño
+            const u = ui / groupScale(selEl)
+            return (
+              <g transform={`${ancestorTransform(selEl, project.elements, frame)} translate(${selProps.x} ${selProps.y}) rotate(${selProps.rotation})`}>
+                <rect x={-selProps.w / 2} y={-selProps.h / 2} width={selProps.w} height={selProps.h} fill="none" stroke="#0ea5e9" strokeWidth={1.5 * u} strokeDasharray={`${6 * u} ${4 * u}`} pointerEvents="none" />
+                {!selEl.locked && selection.length <= 1 && (
+                  <>
+                    <line x1={0} y1={-selProps.h / 2} x2={0} y2={-selProps.h / 2 - 28 * u} stroke="#0ea5e9" strokeWidth={1.5 * u} pointerEvents="none" />
+                    <circle data-handle="rot" cx={0} cy={-selProps.h / 2 - 28 * u} r={7 * u} fill="#fff" stroke="#0ea5e9" strokeWidth={2 * u} style={{ cursor: 'grab' }} />
+                    {[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => (
+                      <rect key={`${sx}${sy}`} data-handle="size" x={(sx * selProps.w) / 2 - 6 * u} y={(sy * selProps.h) / 2 - 6 * u} width={12 * u} height={12 * u} fill="#fff" stroke="#0ea5e9" strokeWidth={2 * u} style={{ cursor: 'nwse-resize' }} />
+                    ))}
+                  </>
+                )}
+              </g>
+            )
+          })()}
           </g>
         </svg>
       </div>

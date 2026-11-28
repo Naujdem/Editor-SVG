@@ -341,9 +341,10 @@ function ProjectPanel(p: Props) {
 /** Transformar la primera capa elegida en la segunda. */
 function MorphBox(p: Props) {
   const { project, frame, selection, commit } = p
-  const [a, b] = selection.map(id => project.elements.find(e => e.id === id)!)
   const [secs, setSecs] = useState(1)
   const [swap, setSwap] = useState(false)
+  const [a, b] = selection.map(id => project.elements.find(e => e.id === id))
+  if (!a || !b) return null
   const [from, to] = swap ? [b, a] : [a, b]
   const ok = MORPHABLE.includes(from.type) && MORPHABLE.includes(to.type) && from.parent === to.parent
   return (

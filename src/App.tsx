@@ -90,13 +90,16 @@ export default function App() {
   const toggleSelect = (id: string) => setSelection(selection.includes(id) ? selection.filter(i => i !== id) : [...selection, id])
 
   /** Duplica las capas indicadas (con lo que contengan) y deja seleccionadas las copias. */
-  const duplicate = (p: Project, ids: string[], dx = 20) => {
+  const duplicate = (p: Project, ids0: string[], dx = 20) => {
+    // La cámara es una sola: no se duplica
+    const ids = ids0.filter(id => p.elements.find(e => e.id === id)?.type !== 'camera')
+    if (!ids.length) return
     let els = [...p.elements]
     const news: string[] = []
     for (const id of ids) {
       const copy = cloneTree(id, p.elements)
-      copy[0].name += ' copia'
       const root = copy.find(c => c.parent === p.elements.find(e => e.id === id)?.parent)!
+      root.name += ' copia'
       root.base.x += dx; root.base.y += dx
       const lastIdx = els.indexOf(subtree(id, els).slice(-1)[0])
       els = [...els.slice(0, lastIdx + 1), ...copy, ...els.slice(lastIdx + 1)]
@@ -107,7 +110,7 @@ export default function App() {
   const doGroup = () => {
     const p = projRef.current
     if (!p || !selection.length) return
-    const r = groupEls(p, selection, frameRef.current)
+    const r = groupEls(p, selection.filter(id => p.elements.find(e => e.id === id)?.type !== 'camera'), frameRef.current)
     if (r) { commit(r.project); setSelected(r.groupId); say('Grupo creado. Doble clic sobre él para entrar a sus partes.') }
   }
   const doUngroup = () => {
@@ -118,6 +121,13 @@ export default function App() {
     if (Object.keys(g.tracks).length) say('El grupo tenía animación: las partes quedan como se ven en este cuadro.')
     commit(ungroup(p, g.id, frameRef.current)); setSelection(kids)
   }
+
+  // Al deshacer o borrar, la selección no puede apuntar a capas que ya no existen
+  useEffect(() => {
+    if (!project) return
+    const ok = selection.filter(id => project.elements.some(e => e.id === id))
+    if (ok.length !== selection.length) setSelection(ok)
+  }, [project]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Guardado automático
   useEffect(() => {
@@ -245,6 +255,9 @@ export default function App() {
   const addMine = (src: El[], dx = 0) => {
     const p = projRef.current
     if (!p) return
+    // Una sola cámara por proyecto
+    if (p.elements.some(e => e.type === 'camera')) src = src.filter(e => e.type !== 'camera')
+    if (!src.length) return
     const ids = new Set(src.map(e => e.id))
     const roots = src.filter(e => !e.parent || !ids.has(e.parent))
     const all = roots.flatMap(r => cloneTree(r.id, src))
@@ -252,7 +265,8 @@ export default function App() {
     for (const e of all) {
       e.inFrame = Math.min(e.inFrame, p.frames - 1)
       e.outFrame = Math.min(Math.max(e.outFrame, e.inFrame), p.frames - 1)
-      if (newRoots.includes(e)) { e.parent = undefined; e.base.x += dx; e.base.y += dx }
+      // Si se copió desde dentro de un grupo que sigue existiendo, se pega en ese mismo grupo
+      if (newRoots.includes(e)) { if (!p.elements.some(o => o.id === e.parent)) e.parent = undefined; e.base.x += dx; e.base.y += dx }
     }
     commit({ ...p, elements: [...p.elements, ...all] })
     setSelection(newRoots.map(r => r.id))
@@ -334,7 +348,7 @@ export default function App() {
         commit(mapEl(p, sel.id, x => deleteKeys(x, selKey.frame, selKey.prop))); setSelKey(null)
       }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { commit(removeTree(p, selection)); setSelected(null) }
-      else if (e.key === 'Escape') { setSelected(null); setTool('select') }
+      else if (e.key === 'Escape') { if (tool !== 'select') setTool('select'); else setSelected(null) }
       else if (!ctrl && e.key.toLowerCase() === 'k' && sel) {
         let np = p
         for (const id of selection) np = toggleKey(np, id, ['x', 'y', 'w', 'h', 'rotation', 'opacity'], frameRef.current)

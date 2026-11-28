@@ -70,14 +70,19 @@ export default function Timeline(props: Props) {
   useEffect(() => {
     const c = waveRef.current
     if (!c || !peaks) return
-    c.width = peaks.length * ppf
+    // Los lienzos tienen un ancho máximo: con audios largos se dibuja a menor resolución
+    const full = peaks.length * ppf
+    const k = Math.min(1, 30000 / full)
+    c.width = Math.max(1, Math.round(full * k))
     c.height = 40
+    c.style.width = full + 'px'
     const ctx = c.getContext('2d')!
     ctx.clearRect(0, 0, c.width, c.height)
     ctx.fillStyle = '#34d399'
+    const bw = ppf * k
     for (let i = 0; i < peaks.length; i++) {
       const h = Math.max(1, peaks[i] * 36)
-      ctx.fillRect(i * ppf + (ppf > 3 ? 0.5 : 0), 20 - h / 2, Math.max(1, ppf - (ppf > 3 ? 1 : 0)), h)
+      ctx.fillRect(i * bw + (bw > 3 ? 0.5 : 0), 20 - h / 2, Math.max(1, bw - (bw > 3 ? 1 : 0)), h)
     }
   }, [peaks, ppf])
 

@@ -36,13 +36,14 @@ export async function exportPngSequence(p: Project, opts: { scale: number; bg: b
   const c = canvasFor(p, opts.scale)
   const ctx = c.getContext('2d')!
   const zip = new JSZip()
-  const folder = zip.folder(p.name || 'animacion')!
+  const safe = (p.name || 'animacion').replace(/[\\/:*?"<>|]/g, '').trim() || 'animacion'
+  const folder = zip.folder(safe)!
   const digits = String(p.frames).length < 4 ? 4 : String(p.frames).length
   for (let f = 0; f < p.frames; f++) {
     if (signal.aborted) throw new Error('Cancelado')
     await drawFrame(ctx, p, f, opts.bg)
     const blob = await new Promise<Blob>(r => c.toBlob(b => r(b!), 'image/png'))
-    folder.file(`${(p.name || 'cuadro').replace(/\s+/g, '_')}_${String(f).padStart(digits, '0')}.png`, blob)
+    folder.file(`${safe.replace(/\s+/g, '_')}_${String(f).padStart(digits, '0')}.png`, blob)
     onProgress(f + 1, p.frames)
   }
   return zip.generateAsync({ type: 'blob', compression: 'STORE' })

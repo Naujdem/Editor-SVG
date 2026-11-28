@@ -15,7 +15,6 @@ Hecho: todo lo del README. Código en `src/`:
 - Shift+clic, recuadro arrastrando en vacío y Ctrl+A; mover, borrar, duplicar y poner clave (K) a varias a la vez.
 - Grupos (tipo `group`, campo `parent` en cada capa): las hijas guardan posición relativa al centro del grupo y conservan su animación; el grupo se anima encima (posición, tamaño, giro, opacidad). Doble clic entra un nivel, Alt+clic va a la capa más interna. Desagrupar convierte las claves de posición al lienzo (si el grupo estaba animado, queda como se ve en el cuadro actual).
 - Copiar/pegar, duplicar y Mis figuras llevan los grupos completos. El orden de capas se cambia entre hermanas.
-- Pendiente menor: los tiradores de tamaño/giro no aparecen en capas dentro de un grupo (se editan con los números del panel).
 
 ## 27 nov 2026 — trayectoria y marcadores
 - Trayectoria punteada de la capa seleccionada con un rombo por clave de posición; arrastrar el rombo cambia esa clave sin mover el cuadro actual. Botón «Trayectoria» abajo a la derecha del lienzo. Entre claves el recorrido es recto: para una curva se agregan claves intermedias.
@@ -34,10 +33,13 @@ Hecho: todo lo del README. Código en `src/`:
 
 - Biblioteca ampliada: 1421 escenas de las lecciones de 100ciencias (todas las áreas de biología y química, cada fase por separado) en `public/biblioteca/` (un JSON por grupo + `index.json` con nombres para buscar). Se cargan solo al abrir el grupo o al buscar (3 letras o más). Para regenerarlas: `herramientas/render-escenas-100ciencias.tsx`.
 
-- Nodos: botón «✎ Nodos» con un trazo seleccionado; cada par de números del trazo es un punto arrastrable (solo trazos con comandos absolutos M L Q C T S, como los del lápiz y las transformaciones). Si la forma está animada, el cambio queda como clave en el cuadro actual. El recuadro de selección no se recalcula al mover nodos.
+- Nodos: botón «✎ Nodos» con un trazo seleccionado; cada par de números del trazo es un punto arrastrable (solo trazos con comandos absolutos M L Q C T S, como los del lápiz y las transformaciones). Si la forma está animada, el cambio queda como clave en el cuadro actual.
 - Biblioteca: opción «Quitar textos» para traer solo el dibujo.
 
 - Sin IA dentro del editor (decisión de JuanMed). En «Importar / pegar SVG» hay un armador de instrucciones (`buildPrompt` en importSvg.ts): qué dibujar, partes a animar por separado (salen como capas con ese nombre), estilo, forma, colores, rótulos y para qué es; recuerda lo último escrito.
 
+## 28 nov 2026 (madrugada) — revisión completa
+Corregido: tiradores de tamaño y giro también dentro de grupos (tamaño compensado); el recuadro se reajusta al editar nodos (si la forma no está animada); puntos de avance quitados de las escenas de la biblioteca; la cámara no se duplica, pega ni agrupa; la selección se limpia al deshacer (el panel de transformar podía fallar); duplicar un grupo nombra «copia» al grupo; pegar dentro del mismo grupo si sigue existiendo; Escape primero suelta la herramienta; forma de onda de audios largos (límite de ancho de los lienzos); estilos <style> de los SVG importados aislados por dibujo (clases renombradas y reglas limitadas); nombres seguros en el zip de PNG.
+Probado de punta a punta: estilos aislados, grupo animado con edición interna, deshacer/rehacer, cambio de fps, desagrupar animado, cámara, exportar PNG/MP4, guardar y abrir archivo.
+
 ## Ideas pendientes (en orden sugerido)
-2. Biblioteca: quitar también los puntos de avance que traen algunas escenas.
