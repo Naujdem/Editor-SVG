@@ -5,14 +5,14 @@ export type Ease = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'hold' | 'cus
 /** Propiedades que se pueden animar con fotogramas clave. */
 export type AnimProp =
   | 'x' | 'y' | 'w' | 'h' | 'rotation' | 'opacity'
-  | 'fill' | 'stroke' | 'strokeWidth' | 'draw' | 'd' | 'blur'
+  | 'fill' | 'stroke' | 'strokeWidth' | 'draw' | 'd' | 'blur' | 'sx' | 'sy'
 
-export const NUM_PROPS: AnimProp[] = ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'strokeWidth', 'draw', 'blur']
+export const NUM_PROPS: AnimProp[] = ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'strokeWidth', 'draw', 'blur', 'sx', 'sy']
 export const COLOR_PROPS: AnimProp[] = ['fill', 'stroke']
 
 export const PROP_LABEL: Record<AnimProp, string> = {
   x: 'Posición X', y: 'Posición Y', w: 'Ancho', h: 'Alto', rotation: 'Rotación',
-  opacity: 'Opacidad', fill: 'Relleno', stroke: 'Borde', strokeWidth: 'Grosor', draw: 'Trazo dibujado', d: 'Forma', blur: 'Desenfoque',
+  opacity: 'Opacidad', fill: 'Relleno', stroke: 'Borde', strokeWidth: 'Grosor', draw: 'Trazo dibujado', d: 'Forma', blur: 'Desenfoque', sx: 'Voltear ↔', sy: 'Voltear ↕',
 }
 
 export interface Keyframe {
@@ -33,6 +33,9 @@ export interface Base {
   d?: string
   /** Desenfoque en px. */
   blur?: number
+  /** Espejo animable: 1 normal, −1 volteado; los valores de en medio se ven como si girara. */
+  sx?: number
+  sy?: number
 }
 
 export interface El {

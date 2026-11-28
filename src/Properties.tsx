@@ -320,10 +320,41 @@ export default function Properties(p: Props) {
         <div className="space-y-1.5">
           <span className="panel-title">Efectos de imagen</span>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-            <label className="flex items-center gap-1"><input type="checkbox" checked={!!el.flipX} onChange={e => setEl(x => ({ ...x, flipX: e.target.checked }))} />Espejo ↔</label>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={!!el.flipY} onChange={e => setEl(x => ({ ...x, flipY: e.target.checked }))} />Espejo ↕</label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={!!el.shadow} onChange={e => setEl(x => ({ ...x, shadow: e.target.checked }))} />Sombra</label>
           </div>
+          {(['sx', 'sy'] as const).map(k => {
+            const v = Number(cur[k] ?? 1) * ((k === 'sx' ? el.flipX : el.flipY) ? -1 : 1)
+            const legacy = k === 'sx' ? 'flipX' : 'flipY'
+            const target = v >= 0 ? -1 : 1
+            // Volteo de golpe: la clave anterior queda en «salto» para que cambie en un solo cuadro
+            const snap = () => {
+              let np = applyProps(project, el.id, { [k]: target * (el[legacy] ? -1 : 1) }, frame, true)
+              np = mapEl(np, el.id, x => {
+                const t = x.tracks[k]
+                if (!t) return x
+                const prev = [...t].reverse().find(kf => kf.frame < frame)
+                return { ...x, tracks: { ...x.tracks, [k]: t.map(kf => (kf === prev || (prev && kf.frame === prev.frame) ? { ...kf, ease: 'hold' as const } : kf)) } }
+              })
+              commit(np)
+            }
+            // Dar la vuelta: pasa por 0 en unos cuadros, como si girara sobre sí mismo
+            const turn = () => {
+              const dur = Math.max(2, Math.round(project.fps * 0.4))
+              const f2 = Math.min(project.frames - 1, frame + dur)
+              const base = el[legacy] ? -1 : 1
+              let np = applyProps(project, el.id, { [k]: Number(cur[k] ?? 1) }, frame, true)
+              np = applyProps(np, el.id, { [k]: target * base }, f2, true)
+              commit(np)
+            }
+            return (
+              <Row key={k} label={k === 'sx' ? 'Voltear ↔' : 'Voltear ↕'} k={[k]}>
+                <div className="flex gap-1">
+                  <button className="btn text-[11px] px-1.5 flex-1" onClick={snap} title="Cambia de lado en este cuadro (clave)">{v < 0 ? 'Desvoltear' : 'Voltear'} aquí</button>
+                  <button className="btn text-[11px] px-1.5 flex-1" onClick={turn} title="Da la vuelta en unos cuadros, desde este cuadro (claves)">↻ Girando</button>
+                </div>
+              </Row>
+            )
+          })}
           <Row label="Desenfoque" k={['blur']}><Num value={Number(cur.blur ?? 0)} min={0} onChange={v => set({ blur: v })} suffix="px" /></Row>
           <div className="grid grid-cols-[72px_1fr] items-center gap-1">
             <span className="text-neutral-400 text-xs">Fusión</span>

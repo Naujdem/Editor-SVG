@@ -57,4 +57,6 @@ Probado de punta a punta: estilos aislados, grupo animado con edición interna, 
 - Al cargar audio o video, la duración de la animación pasa a ser la del audio (`setDuration`); botón «Ajustar al audio» en el panel del proyecto si luego se cambia. Las capas que llegaban al final se estiran al nuevo final.
 - «Usar como fondo»: manda la capa atrás de todo, la ajusta para cubrir el lienzo (conservando proporción) y la bloquea; se puede animar igual que cualquier capa.
 
+- Espejo animable (`sx`, `sy`: 1 normal, −1 volteado): «Voltear aquí» cambia de lado en el cuadro actual (la clave anterior queda en salto) y «↻ Girando» da la vuelta en 0,4 s pasando por 0. Las casillas viejas `flipX`/`flipY` se siguen respetando.
+
 ## Ideas pendientes (en orden sugerido)

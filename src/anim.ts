@@ -116,6 +116,10 @@ function curvePos(el: El, frame: number): [number, number] | null {
 export function propsAt(el: El, frame: number): Base {
   const out = { ...el.base }
   if (el.d !== undefined && out.d === undefined) out.d = el.d
+  // Valores por defecto de las propiedades que se agregaron después
+  if (out.sx === undefined) out.sx = 1
+  if (out.sy === undefined) out.sy = 1
+  if (out.blur === undefined) out.blur = 0
   for (const k of Object.keys(el.tracks) as AnimProp[]) {
     const t = el.tracks[k]
     if (!t || !t.length) continue
@@ -228,7 +232,9 @@ export function elementSVG(el: El, frame: number, all: El[] = [], asMaskShape = 
       body = `<svg x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" viewBox="${el.ox ?? 0} ${el.oy ?? 0} ${el.ow} ${el.oh}" preserveAspectRatio="none" overflow="visible">${el.svg}</svg>`
       break
   }
-  const flip = el.flipX || el.flipY ? ` scale(${el.flipX ? -1 : 1} ${el.flipY ? -1 : 1})` : ''
+  // Espejo: el valor animable (sx, sy) y el antiguo interruptor (flipX, flipY) se combinan
+  const fx0 = Number(p.sx ?? 1) * (el.flipX ? -1 : 1), fy0 = Number(p.sy ?? 1) * (el.flipY ? -1 : 1)
+  const flip = fx0 !== 1 || fy0 !== 1 ? ` scale(${Math.abs(fx0) < 0.02 ? 0.02 * Math.sign(fx0 || 1) : fx0} ${Math.abs(fy0) < 0.02 ? 0.02 * Math.sign(fy0 || 1) : fy0})` : ''
   const fx: string[] = []
   const blur = Number(p.blur ?? 0)
   if (blur > 0) fx.push(`blur(${blur}px)`)
