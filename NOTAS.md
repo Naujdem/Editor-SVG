@@ -37,6 +37,7 @@ Hecho: todo lo del README. Código en `src/`:
 - Nodos: botón «✎ Nodos» con un trazo seleccionado; cada par de números del trazo es un punto arrastrable (solo trazos con comandos absolutos M L Q C T S, como los del lápiz y las transformaciones). Si la forma está animada, el cambio queda como clave en el cuadro actual. El recuadro de selección no se recalcula al mover nodos.
 - Biblioteca: opción «Quitar textos» para traer solo el dibujo.
 
+- Sin IA dentro del editor (decisión de JuanMed). En «Importar / pegar SVG» hay un armador de instrucciones (`buildPrompt` en importSvg.ts): qué dibujar, partes a animar por separado (salen como capas con ese nombre), estilo, forma, colores, rótulos y para qué es; recuerda lo último escrito.
+
 ## Ideas pendientes (en orden sugerido)
-2. Pedirle a la IA desde dentro del editor que dibuje o anime (requiere clave de API).
-3. Biblioteca: quitar también los puntos de avance que traen algunas escenas.
+2. Biblioteca: quitar también los puntos de avance que traen algunas escenas.

@@ -110,9 +110,43 @@ export function importSvg(text: string, project: Project, split: boolean, name =
   }
 }
 
-export const AI_PROMPT = `Dibuja en SVG: [DESCRIBE AQUÍ LO QUE NECESITAS].
-Reglas:
-- Devuelve solo el código <svg>…</svg>, con viewBox y sin width/height fijos.
-- Estilo plano y geométrico, colores sólidos, contornos limpios.
-- Sin texto, sin <script>, sin imágenes externas.
-- Agrupa cada parte que quiera animar por separado en su propio <g id="nombre-de-la-parte"> en el primer nivel del SVG (por ejemplo: membrana, núcleo, ADN).`
+export interface PromptOpts {
+  que: string
+  partes: string
+  estilo: 'plano' | 'contorno' | 'detallado' | 'icono'
+  colores: string
+  forma: 'horizontal' | 'cuadrado' | 'vertical'
+  rotulos: boolean
+  uso: string
+}
+
+const ESTILOS: Record<PromptOpts['estilo'], string> = {
+  plano: 'Estilo plano y geométrico como un libro de texto ilustrado: formas simples, colores sólidos suaves, contorno oscuro (#4a3416) de 2 a 3 px, sin degradados ni sombras.',
+  contorno: 'Solo líneas (dibujo de contorno), trazo oscuro de 3 px, sin relleno o con rellenos muy claros, como un esquema para colorear.',
+  detallado: 'Estilo de ilustración científica didáctica, con algo más de detalle (texturas sencillas con formas, brillos simples), pero sin degradados complicados.',
+  icono: 'Estilo de ícono: muy simple, pocas formas grandes y redondeadas, colores planos vivos, sin contorno o con contorno grueso.',
+}
+
+/** Arma la instrucción para pedirle el dibujo a una IA y pegar luego el SVG en el editor. */
+export function buildPrompt(o: PromptOpts): string {
+  const vb = o.forma === 'horizontal' ? '0 0 400 300' : o.forma === 'cuadrado' ? '0 0 400 400' : '0 0 300 400'
+  const partes = o.partes.split(/[,\n;]+/).map(x => x.trim()).filter(Boolean)
+  const lineas = [
+    `Dibuja en SVG: ${o.que.trim() || '[DESCRIBE AQUÍ LO QUE NECESITAS]'}.`,
+    o.uso.trim() ? `Es para: ${o.uso.trim()}.` : '',
+    '',
+    'Reglas:',
+    `- Devuelve solo el código <svg>…</svg> completo, con viewBox="${vb}" y sin width ni height.`,
+    `- ${ESTILOS[o.estilo]}`,
+    o.colores.trim() ? `- Colores: ${o.colores.trim()}.` : '- Usa una paleta armoniosa de pocos colores.',
+    '- Fondo transparente: no dibujes un rectángulo de fondo.',
+    o.rotulos ? '- Incluye rótulos cortos en español con <text> (fuente sans-serif, 12–14 px), cada uno dentro del grupo de la parte que nombra.' : '- Sin texto.',
+    '- Nada de <script>, <foreignObject>, imágenes externas, filtros ni animaciones (yo lo animo después).',
+    '- Usa formas sencillas (path, circle, ellipse, rect, polygon) con coordenadas absolutas.',
+    partes.length
+      ? `- Pon cada una de estas partes en su propio <g id="..."> en el primer nivel del SVG, en este orden de atrás hacia adelante, porque las voy a animar por separado: ${partes.map(x => `«${x}»`).join(', ')}. Usa como id el nombre en minúsculas y con guiones.`
+      : '- Agrupa en su propio <g id="..."> en el primer nivel cada parte que tenga sentido mover por separado.',
+    '- No pongas transform en el <svg> raíz.',
+  ]
+  return lineas.filter((l, i) => l !== '' || i === 2).join('\n')
+}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { cloneTree, newElement, subtree } from './anim'
 import { deleteKeys, groupEls, mapEl, removeTree, toggleKey, ungroup } from './edit'
 import { exportFramePng, exportHtml, exportMp4, exportPngSequence } from './exporter'
-import { AI_PROMPT, extractSvg, importSvg } from './importSvg'
+import { buildPrompt, extractSvg, importSvg, type PromptOpts } from './importSvg'
 import Library, { MIME, type Figura } from './Library'
 import Properties from './Properties'
 import Stage, { type Tool } from './Stage'
@@ -540,14 +540,9 @@ function NewDialog({ onCreate, onCancel }: { onCreate: (p: Project) => void; onC
 function SvgDialog({ onImport, onCancel }: { onImport: (text: string, split: boolean) => void; onCancel: () => void }) {
   const [text, setText] = useState('')
   const [split, setSplit] = useState(true)
-  const [copied, setCopied] = useState(false)
   return (
     <Modal title="Importar o pegar SVG" onClose={onCancel}>
-      <div className="rounded border border-sky-800 bg-sky-950/40 p-3 space-y-2 text-xs">
-        <div className="font-semibold text-sky-300">¿Quiere que una IA lo dibuje?</div>
-        <p className="text-neutral-300">Copie esta instrucción, pégela en Claude (u otra IA), cambie lo que está entre corchetes y pegue aquí el SVG que le devuelva. También puede copiar el SVG y presionar <b>Ctrl+V</b> directamente sobre el editor.</p>
-        <button className="btn text-xs" onClick={() => { navigator.clipboard.writeText(AI_PROMPT); setCopied(true) }}>{copied ? '✓ Copiada' : 'Copiar instrucción para la IA'}</button>
-      </div>
+      <PromptBuilder />
       <textarea className="w-full h-40 font-mono text-xs" placeholder="<svg viewBox=...>…</svg>" value={text} onChange={e => setText(e.target.value)} />
       <div className="flex items-center gap-2 text-xs">
         <label className="btn cursor-pointer">Elegir archivo .svg
@@ -630,5 +625,57 @@ function ExportDialog({ project, frame, audio, onClose }: { project: Project; fr
       )}
       {msg && <div className="text-xs text-amber-300">{msg}</div>}
     </Modal>
+  )
+}
+
+const PROMPT_KEY = 'editor-animaciones:instruccion'
+
+/** Arma la instrucción para Claude u otra IA; se recuerda lo último escrito. */
+function PromptBuilder() {
+  const [o, setO] = useState<PromptOpts>(() => {
+    try { return { que: '', partes: '', estilo: 'plano', colores: '', forma: 'horizontal', rotulos: false, uso: '', ...JSON.parse(localStorage.getItem(PROMPT_KEY) || '{}') } }
+    catch { return { que: '', partes: '', estilo: 'plano', colores: '', forma: 'horizontal', rotulos: false, uso: '' } }
+  })
+  const [open, setOpen] = useState(true)
+  const [copied, setCopied] = useState(false)
+  const up = (k: Partial<PromptOpts>) => { const n = { ...o, ...k }; setO(n); setCopied(false); try { localStorage.setItem(PROMPT_KEY, JSON.stringify(n)) } catch { /* nada */ } }
+  const prompt = buildPrompt(o)
+  return (
+    <div className="rounded border border-sky-800 bg-sky-950/40 p-3 space-y-2 text-xs">
+      <button className="font-semibold text-sky-300 w-full text-left" onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} Pedirle el dibujo a una IA</button>
+      {open && <>
+        <p className="text-neutral-300">Llene lo que quiera, copie la instrucción, péguela en Claude y luego pegue aquí abajo el SVG que le devuelva (o Ctrl+V sobre el editor).</p>
+        <label className="block text-neutral-400">¿Qué dibujar?
+          <textarea rows={2} className="w-full mt-0.5" placeholder="Ej.: una célula animal en corte con núcleo, mitocondrias y retículo" value={o.que} onChange={e => up({ que: e.target.value })} />
+        </label>
+        <label className="block text-neutral-400">Partes que quiere animar por separado (separadas por coma)
+          <input className="w-full mt-0.5" placeholder="Ej.: membrana, núcleo, mitocondria 1, mitocondria 2, ADN" value={o.partes} onChange={e => up({ partes: e.target.value })} />
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-neutral-400">Estilo
+            <select className="w-full mt-0.5" value={o.estilo} onChange={e => up({ estilo: e.target.value as PromptOpts['estilo'] })}>
+              <option value="plano">Plano (como 100ciencias)</option>
+              <option value="contorno">Solo contorno</option>
+              <option value="detallado">Más detallado</option>
+              <option value="icono">Ícono simple</option>
+            </select>
+          </label>
+          <label className="text-neutral-400">Forma
+            <select className="w-full mt-0.5" value={o.forma} onChange={e => up({ forma: e.target.value as PromptOpts['forma'] })}>
+              <option value="horizontal">Horizontal</option><option value="cuadrado">Cuadrada</option><option value="vertical">Vertical</option>
+            </select>
+          </label>
+        </div>
+        <label className="block text-neutral-400">Colores (opcional)
+          <input className="w-full mt-0.5" placeholder="Ej.: membrana rosada, núcleo morado, mitocondrias naranja" value={o.colores} onChange={e => up({ colores: e.target.value })} />
+        </label>
+        <label className="block text-neutral-400">Para qué es (opcional, da contexto)
+          <input className="w-full mt-0.5" placeholder="Ej.: un video de YouTube para estudiantes de 9.°" value={o.uso} onChange={e => up({ uso: e.target.value })} />
+        </label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={o.rotulos} onChange={e => up({ rotulos: e.target.checked })} />Con rótulos (nombres de las partes)</label>
+        <details><summary className="cursor-pointer text-neutral-400">Ver la instrucción</summary><pre className="whitespace-pre-wrap bg-neutral-900 rounded p-2 mt-1 text-[11px] text-neutral-300 select-text">{prompt}</pre></details>
+        <button className="btn btn-primary text-xs" onClick={() => { navigator.clipboard.writeText(prompt); setCopied(true) }}>{copied ? '✓ Copiada: péguela en Claude' : 'Copiar instrucción'}</button>
+      </>}
+    </div>
   )
 }
