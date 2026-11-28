@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ancestorTransform, ancestors, elementSVG, newElement, propsAt, setKeyframe, toLocal } from './anim'
+import { ancestorTransform, ancestors, cameraOf, cameraTransform, elementSVG, newElement, propsAt, setKeyframe, toLocal } from './anim'
 import { applyProps, mapEl } from './edit'
 import type { El, Project } from './types'
 
@@ -56,6 +56,10 @@ export default function Stage(props: Props) {
   const { project, frame, selected, selection, setSelection, tool, autoKey, onion, style, setSelected, setTool, checkpoint, live } = props
   const [band, setBand] = useState<[number, number, number, number] | null>(null)
   const [showPath, setShowPath] = useState(true)
+  const [camView, setCamView] = useState(false)
+  const worldRef = useRef<SVGGElement>(null)
+  const cam = cameraOf(project)
+  const viewCam = camView && !!cam
   const svgRef = useRef<SVGSVGElement>(null)
   const drag = useRef<Drag | null>(null)
   const lastDown = useRef<{ id: string; t: number } | null>(null)
@@ -75,9 +79,10 @@ export default function Stage(props: Props) {
 
   const fit = Math.min((box.w - 40) / project.width, (box.h - 40) / project.height)
   const scale = zoom === 'fit' ? fit : zoom
-  const ui = 1 / scale // tamaño de los controles independiente del zoom
+  const camScale = viewCam ? project.width / Math.max(1, propsAt(cam!, frame).w) : 1
+  const ui = 1 / (scale * camScale) // tamaño de los controles independiente del zoom
 
-  const roots = project.elements.filter(e => !e.parent)
+  const roots = project.elements.filter(e => !e.parent && !(viewCam && e.type === 'camera'))
   const scene = useMemo(() => {
     let s = ''
     if (onion) {
@@ -88,11 +93,10 @@ export default function Stage(props: Props) {
       }
     }
     return s + roots.map(e => elementSVG(e, frame, project.elements)).join('')
-  }, [project.elements, project.frames, frame, onion]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project.elements, project.frames, frame, onion, viewCam]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pt = (e: React.PointerEvent | PointerEvent) => {
-    const svg = svgRef.current!
-    const m = svg.getScreenCTM()!.inverse()
+    const m = (worldRef.current ?? svgRef.current!).getScreenCTM()!.inverse()
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m)
     return [p.x, p.y] as [number, number]
   }
@@ -229,7 +233,8 @@ export default function Stage(props: Props) {
       const lx = (x - cur.x) * Math.cos(r) - (y - cur.y) * Math.sin(r)
       const ly = (x - cur.x) * Math.sin(r) + (y - cur.y) * Math.cos(r)
       let w = Math.max(2, Math.abs(lx) * 2), h = Math.max(2, Math.abs(ly) * 2)
-      if (e.shiftKey || el.type === 'svg' || el.type === 'text' || el.type === 'path') {
+      if (el.type === 'camera') { h = w * (project.height / project.width) }
+      else if (e.shiftKey || el.type === 'svg' || el.type === 'text' || el.type === 'path') {
         // proporcional (Shift para deformar en dibujos e importados)
         if (!(e.shiftKey && (el.type === 'svg' || el.type === 'text' || el.type === 'path'))) {
           const k = Math.max(w / cur.w, h / cur.h)
@@ -330,6 +335,7 @@ export default function Stage(props: Props) {
             </pattern>
           </defs>
           <rect width={project.width} height={project.height} fill={checker ? 'url(#checker)' : project.background!} />
+          <g ref={worldRef} transform={viewCam ? cameraTransform(project, frame) : undefined}>
           <g dangerouslySetInnerHTML={{ __html: scene }} />
           {penPreview && <path d={penPreview} fill="none" stroke={style.stroke === 'none' ? '#0f172a' : style.stroke} strokeWidth={Math.max(1, style.strokeWidth)} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />}
           {band && <rect x={band[0]} y={band[1]} width={band[2]} height={band[3]} fill="#0ea5e922" stroke="#0ea5e9" strokeWidth={ui} pointerEvents="none" />}
@@ -373,9 +379,11 @@ export default function Stage(props: Props) {
               )}
             </g>
           )}
+          </g>
         </svg>
       </div>
       <div className="absolute right-3 bottom-3 flex items-center gap-1 bg-neutral-800/90 rounded px-2 py-1 text-xs">
+        {cam && <button className={`px-1.5 rounded mr-1 ${camView ? 'text-orange-400' : 'text-neutral-400'}`} onClick={() => setCamView(!camView)} title="Ver lo que graba la cámara (así se exporta)">🎥 {camView ? 'Vista de cámara' : 'Vista libre'}</button>}
         <button className={`px-1.5 rounded mr-1 ${showPath ? 'text-amber-300' : 'text-neutral-500'}`} onClick={() => setShowPath(!showPath)} title="Mostrar la trayectoria de la capa seleccionada">〰 Trayectoria</button>
         <button className="px-1 hover:text-white" onClick={() => setZoom(Math.max(0.05, scale / 1.25))}>−</button>
         <button className="w-12 hover:text-white" onClick={() => setZoom('fit')} title="Ajustar a la ventana">{Math.round(scale * 100)} %</button>

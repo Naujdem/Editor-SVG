@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { cloneTree, subtree } from './anim'
+import { cloneTree, newElement, subtree } from './anim'
 import { deleteKeys, groupEls, mapEl, removeTree, toggleKey, ungroup } from './edit'
 import { exportFramePng, exportMp4, exportPngSequence } from './exporter'
 import { AI_PROMPT, extractSvg, importSvg } from './importSvg'
@@ -369,6 +369,13 @@ export default function App() {
         <button className="btn" onClick={saveFile} title="Ctrl+S">Guardar archivo</button>
         <span className="w-px h-6 bg-neutral-700 mx-1" />
         <button className="btn" onClick={() => setDialog('svg')}>Importar / pegar SVG</button>
+        <button className="btn" title="Agrega una cámara para acercarse, seguir algo o girar la escena" onClick={() => {
+          const cam = project.elements.find(e => e.type === 'camera')
+          if (cam) { setSelected(cam.id); return }
+          const c = newElement('camera', project, { name: 'Cámara' }, { w: project.width, h: project.height, strokeWidth: 0 })
+          commit({ ...project, elements: [...project.elements, c] }); setSelected(c.id)
+          say('Cámara agregada: el recuadro naranja es lo que se graba. Anímelo como cualquier capa.')
+        }}>🎥 Cámara</button>
         <label className="btn cursor-pointer">
           ♪ {project.audio ? 'Cambiar audio' : 'Agregar audio'}
           <input type="file" accept="audio/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) loadAudioFile(f); e.target.value = '' }} />

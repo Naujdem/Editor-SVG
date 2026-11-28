@@ -1,4 +1,4 @@
-export type ElType = 'rect' | 'ellipse' | 'polygon' | 'line' | 'path' | 'text' | 'svg' | 'group'
+export type ElType = 'rect' | 'ellipse' | 'polygon' | 'line' | 'path' | 'text' | 'svg' | 'group' | 'camera'
 
 export type Ease = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'hold'
 

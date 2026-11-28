@@ -146,8 +146,9 @@ export default function Properties(p: Props) {
     commit({ ...project, elements: [...rest.slice(0, at), ...block, ...rest.slice(at)] })
   }
 
-  const hasFill = !['line', 'svg', 'group'].includes(el.type)
-  const hasStroke = !['svg', 'group'].includes(el.type)
+  const hasFill = !['line', 'svg', 'group', 'camera'].includes(el.type)
+  const hasStroke = !['svg', 'group', 'camera'].includes(el.type)
+  const isCam = el.type === 'camera'
 
   return (
     <KeyCtx.Provider value={{ el, frame, toggle: ks => commit(toggleKey(project, el.id, ks, frame)) }}>
@@ -178,6 +179,7 @@ export default function Properties(p: Props) {
       )}
 
       <EffectsBox {...p} />
+      {isCam && <p className="text-[11px] text-orange-300/90">El recuadro naranja es lo que se graba al exportar. Muévalo, cambie «Acercar» o gírelo, con claves como cualquier capa. Con «Vista de cámara» (abajo del lienzo) ve el resultado. Para quitarla, ocúltela 👁 o bórrela.</p>}
       {el.type === 'group' && <p className="text-[11px] text-amber-200/80">Grupo de {project.elements.filter(x => x.parent === el.id).length} capas. Lo que anime aquí mueve todo el conjunto; cada parte conserva su propia animación. Doble clic en el lienzo para entrar a sus partes.</p>}
       {el.parent && <p className="text-[11px] text-neutral-500">Está dentro de un grupo: su posición se mide desde el centro del grupo.</p>}
       <div className="space-y-1.5">
@@ -187,8 +189,10 @@ export default function Properties(p: Props) {
         </div>
         <Row label="X" k={['x']}><Num value={cur.x} onChange={v => set({ x: v })} /></Row>
         <Row label="Y" k={['y']}><Num value={cur.y} onChange={v => set({ y: v })} /></Row>
-        <Row label="Ancho" k={['w']}><Num value={cur.w} min={1} onChange={v => set({ w: v })} /></Row>
-        {el.type !== 'line' && <Row label="Alto" k={['h']}><Num value={cur.h} min={1} onChange={v => set({ h: v })} /></Row>}
+        {isCam
+          ? <Row label="Acercar" k={['w', 'h']}><Num value={(project.width / cur.w) * 100} min={5} step={10} suffix="%" onChange={v => { const w = project.width / (v / 100); set({ w, h: w * project.height / project.width }) }} /></Row>
+          : <Row label="Ancho" k={['w']}><Num value={cur.w} min={1} onChange={v => set({ w: v })} /></Row>}
+        {el.type !== 'line' && !isCam && <Row label="Alto" k={['h']}><Num value={cur.h} min={1} onChange={v => set({ h: v })} /></Row>}
         <Row label="Rotación" k={['rotation']}><Num value={cur.rotation} onChange={v => set({ rotation: v })} suffix="°" /></Row>
         <Row label="Opacidad" k={['opacity']}><Num value={cur.opacity * 100} min={0} max={100} onChange={v => set({ opacity: v / 100 })} suffix="%" /></Row>
         <button className="btn text-xs w-full" onClick={() => commit(toggleKey(project, el.id, ['x', 'y', 'w', 'h', 'rotation', 'opacity'], frame))} title="K">◆ Clave de todo lo de arriba (K)</button>

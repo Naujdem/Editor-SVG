@@ -170,6 +170,10 @@ export function elementSVG(el: El, frame: number, all: El[] = []): string {
       body = `<g transform="scale(${sx} ${sy})"><text text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif" font-size="${fs}" font-weight="${el.fontWeight ?? 600}" fill="${esc(String(p.fill))}" stroke="${p.strokeWidth > 0 ? esc(String(p.stroke)) : 'none'}" stroke-width="${p.strokeWidth}" paint-order="stroke">${tspans}</text></g>`
       break
     }
+    case 'camera':
+      // Solo se ve en el editor: el marco de lo que se va a grabar
+      body = `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" fill="none" stroke="#f97316" stroke-width="${Math.max(3, w / 300)}" stroke-dasharray="${w / 60} ${w / 90}" pointer-events="stroke"/><path d="M${-w / 2} ${-h / 2 + h / 8}V${-h / 2}H${-w / 2 + h / 8}M${w / 2 - h / 8} ${-h / 2}H${w / 2}V${-h / 2 + h / 8}M${w / 2} ${h / 2 - h / 8}V${h / 2}H${w / 2 - h / 8}M${-w / 2 + h / 8} ${h / 2}H${-w / 2}V${h / 2 - h / 8}" fill="none" stroke="#f97316" stroke-width="${Math.max(6, w / 150)}" pointer-events="stroke"/>`
+      break
     case 'group': {
       const sx = w / (el.ow || w), sy = h / (el.oh || h)
       body = `<g transform="scale(${sx} ${sy})">${all.filter(c => c.parent === el.id).map(c => elementSVG(c, frame, all)).join('')}</g>`
@@ -182,8 +186,24 @@ export function elementSVG(el: El, frame: number, all: El[] = []): string {
   return `<g data-id="${el.id}" transform="translate(${p.x} ${p.y}) rotate(${p.rotation})" opacity="${p.opacity}">${body}</g>`
 }
 
-export function sceneSVG(project: Project, frame: number): string {
-  return project.elements.filter(e => !e.parent).map(e => elementSVG(e, frame, project.elements)).join('')
+export function cameraOf(project: Project): El | undefined {
+  return project.elements.find(e => e.type === 'camera' && e.visible)
+}
+
+/** Transformación que lleva lo que ve la cámara al cuadro completo. */
+export function cameraTransform(project: Project, frame: number): string {
+  const cam = cameraOf(project)
+  if (!cam) return ''
+  const c = propsAt(cam, frame)
+  const s = project.width / Math.max(1, c.w)
+  return `translate(${project.width / 2} ${project.height / 2}) scale(${s}) rotate(${-c.rotation}) translate(${-c.x} ${-c.y})`
+}
+
+/** La escena del cuadro; con `throughCamera` se ve como la graba la cámara (y el marco no se dibuja). */
+export function sceneSVG(project: Project, frame: number, throughCamera = true): string {
+  const body = project.elements.filter(e => !e.parent && !(throughCamera && e.type === 'camera')).map(e => elementSVG(e, frame, project.elements)).join('')
+  const t = throughCamera ? cameraTransform(project, frame) : ''
+  return t ? `<g transform="${t}">${body}</g>` : body
 }
 
 export function frameSVGDocument(project: Project, frame: number, withBg: boolean): string {
@@ -194,7 +214,7 @@ export function frameSVGDocument(project: Project, frame: number, withBg: boolea
 export function newElement(type: El['type'], project: Project, extra: Partial<El> = {}, base: Partial<Base> = {}): El {
   const names: Record<El['type'], string> = {
     rect: 'Rectángulo', ellipse: 'Elipse', polygon: 'Polígono', line: 'Línea',
-    path: 'Trazo', text: 'Texto', svg: 'SVG', group: 'Grupo',
+    path: 'Trazo', text: 'Texto', svg: 'SVG', group: 'Grupo', camera: 'Cámara',
   }
   const n = project.elements.filter(e => e.type === type).length + 1
   return {
