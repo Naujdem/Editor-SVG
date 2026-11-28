@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cloneTree, newElement, subtree } from './anim'
-import { copyAnim, deleteKeys, groupEls, mapEl, pasteAnim, removeTree, toggleKey, ungroup, type AnimClip } from './edit'
+import { copyAnim, setDuration, deleteKeys, groupEls, mapEl, pasteAnim, removeTree, toggleKey, ungroup, type AnimClip } from './edit'
 import { exportFramePng, exportHtml, exportMp4, exportPngSequence } from './exporter'
 import { buildPrompt, extractSvg, importSvg, type PromptOpts } from './importSvg'
 import Library, { MIME, type Figura } from './Library'
@@ -312,7 +312,22 @@ export default function App() {
     if (!project) return
     await putAudio(f).catch(() => {})
     setAudioBlob(f)
-    commit({ ...project, audio: { name: f.name, offset: 0, volume: 1 } })
+    // La animación dura lo mismo que el audio (se puede cambiar después)
+    const secs = await new Promise<number>(res => {
+      const a = document.createElement(f.type.startsWith('video/') ? 'video' : 'audio')
+      const u = URL.createObjectURL(f)
+      a.preload = 'metadata'
+      a.onloadedmetadata = () => { res(isFinite(a.duration) ? a.duration : 0); URL.revokeObjectURL(u) }
+      a.onerror = () => { res(0); URL.revokeObjectURL(u) }
+      a.src = u
+    })
+    const p0 = projRef.current!
+    let np: Project = { ...p0, audio: { name: f.name, offset: 0, volume: 1, seconds: secs || undefined } }
+    if (secs > 0) {
+      np = setDuration(np, Math.ceil(secs * p0.fps))
+      say(`La animación ahora dura ${secs.toFixed(1)} s, igual que el audio.`)
+    }
+    commit(np)
   }
   const removeAudio = async () => {
     if (!project) return

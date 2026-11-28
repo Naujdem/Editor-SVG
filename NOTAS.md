@@ -54,4 +54,7 @@ Probado de punta a punta: estilos aislados, grupo animado con edición interna, 
 - Video de fondo: si la pista de audio es un video, se ve detrás del lienzo sincronizado (botón «🎬 Video de fondo»); solo de referencia, no se exporta.
 - Plantillas animadas (`templates.ts`): átomo con electrones, célula que se divide, molécula de agua que vibra y flecha que se dibuja con rótulo. Llegan como grupo editable.
 
+- Al cargar audio o video, la duración de la animación pasa a ser la del audio (`setDuration`); botón «Ajustar al audio» en el panel del proyecto si luego se cambia. Las capas que llegaban al final se estiran al nuevo final.
+- «Usar como fondo»: manda la capa atrás de todo, la ajusta para cubrir el lienzo (conservando proporción) y la bloquea; se puede animar igual que cualquier capa.
+
 ## Ideas pendientes (en orden sugerido)

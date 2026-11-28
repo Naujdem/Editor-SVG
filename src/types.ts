@@ -84,6 +84,8 @@ export interface AudioClip {
   /** Desfase en cuadros desde el inicio de la animación. */
   offset: number
   volume: number
+  /** Duración del audio en segundos. */
+  seconds?: number
 }
 
 export interface Project {

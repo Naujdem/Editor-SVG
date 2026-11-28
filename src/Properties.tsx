@@ -1,6 +1,6 @@
 import { createContext, useContext, useRef, useState } from 'react'
 import { EASE_BEZ, propsAt, subtree } from './anim'
-import { applyProps, changeFps, mapEl, removeTree, toggleKey } from './edit'
+import { applyProps, changeFps, mapEl, removeTree, setDuration, toggleKey } from './edit'
 import { MORPHABLE, morphInto } from './morph'
 import { EFFECTS, applyEffect } from './effects'
 import type { SelKey } from './Timeline'
@@ -180,6 +180,13 @@ export default function Properties(p: Props) {
         <button className="btn text-xs bg-red-900 hover:bg-red-800" onClick={() => { commit(removeTree(project, [el.id])); p.setSelected(null) }} title="Borrar (Supr)">Borrar</button>
         {el.type === 'group' && <button className="btn text-xs" onClick={p.onUngroup} title="Ctrl+Shift+G">Desagrupar</button>}
         {el.parent && <button className="btn text-xs" onClick={() => p.setSelected(el.parent!)} title="Seleccionar el grupo que la contiene">↖ Grupo</button>}
+        {!el.parent && !isCam && el.type !== 'group' && <button className="btn text-xs" title="La manda atrás de todo, la ajusta para cubrir el lienzo y la bloquea" onClick={() => {
+          // Cubrir el lienzo conservando la proporción
+          const k = Math.max(project.width / cur.w, project.height / cur.h)
+          const bg = { ...el, name: el.name.startsWith('Fondo') ? el.name : 'Fondo · ' + el.name, locked: true, inFrame: 0, outFrame: project.frames - 1,
+            base: { ...el.base, x: project.width / 2, y: project.height / 2, w: cur.w * k, h: cur.h * k, rotation: 0 }, tracks: {} }
+          commit({ ...project, elements: [bg, ...project.elements.filter(x => x.id !== el.id)] })
+        }}>Usar como fondo</button>}
       </div>
 
       {keyEl && keyEase && (
@@ -389,12 +396,14 @@ function ProjectPanel(p: Props) {
             </select>
           </label>
           <label className="text-xs text-neutral-400">Duración
-            <Num value={secs} min={0.1} step={0.5} suffix="s" onChange={v => {
-              const frames = Math.max(1, Math.round(v * project.fps))
-              commit({ ...project, frames, elements: project.elements.map(e => ({ ...e, outFrame: e.outFrame >= project.frames - 1 ? frames - 1 : Math.min(e.outFrame, frames - 1), inFrame: Math.min(e.inFrame, frames - 1) })) })
-            }} />
+            <Num value={secs} min={0.1} step={0.5} suffix="s" onChange={v => commit(setDuration(project, v * project.fps))} />
           </label>
         </div>
+        {project.audio?.seconds && Math.abs(project.audio.seconds + project.audio.offset / project.fps - secs) > 0.05 && (
+          <button className="btn text-xs w-full" onClick={() => commit(setDuration(project, Math.ceil((project.audio!.seconds! + project.audio!.offset / project.fps) * project.fps)))}>
+            Ajustar al audio ({(project.audio.seconds + project.audio.offset / project.fps).toFixed(1)} s)
+          </button>
+        )}
         <div className="flex items-center gap-2 text-xs">
           <span className="text-neutral-400">Fondo</span>
           <input type="color" value={project.background ?? '#ffffff'} disabled={project.background === null} onChange={e => commit({ ...project, background: e.target.value })} />

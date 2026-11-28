@@ -177,6 +177,15 @@ export function removeTree(p: Project, ids: string[]): Project {
   return { ...p, elements: p.elements.filter(e => !gone.has(e.id)) }
 }
 
+/** Cambia la duración; las capas que llegaban hasta el final siguen llegando hasta el nuevo final. */
+export function setDuration(p: Project, frames: number): Project {
+  frames = Math.max(1, Math.round(frames))
+  return {
+    ...p, frames,
+    elements: p.elements.map(e => ({ ...e, outFrame: e.outFrame >= p.frames - 1 ? frames - 1 : Math.min(e.outFrame, frames - 1), inFrame: Math.min(e.inFrame, frames - 1) })),
+  }
+}
+
 /** Animación copiada de una capa: claves con tiempo relativo a la primera. */
 export interface AnimClip { tracks: El['tracks']; start: number; ref: { x: number; y: number; w: number; h: number } }
 
