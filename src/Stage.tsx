@@ -30,6 +30,24 @@ type Drag =
   | { kind: 'create'; id: string; x0: number; y0: number }
   | { kind: 'pen'; pts: [number, number][] }
 
+const imgCache = new Map<string, string>()
+function lightImages(svg: string): string {
+  if (!svg.includes('href="data:')) return svg
+  return svg.replace(/href="(data:[^"]{2000,})"/g, (m, d: string) => {
+    if (!d.slice(0, 60).includes(';base64,')) return m
+    let u = imgCache.get(d)
+    if (!u) {
+      const [head, b64] = d.split(',')
+      const bin = atob(b64)
+      const arr = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i)
+      u = URL.createObjectURL(new Blob([arr], { type: head.slice(5).split(';')[0] }))
+      imgCache.set(d, u)
+    }
+    return `href="${u}"`
+  })
+}
+
 function smoothPath(pts: [number, number][]): string {
   if (pts.length < 3) return `M${pts.map(p => p.join(' ')).join(' L')}`
   let d = `M${pts[0][0]} ${pts[0][1]}`
@@ -92,7 +110,8 @@ export default function Stage(props: Props) {
         s += `<g opacity="${o}" pointer-events="none" data-tint="${color}">${roots.map(e => elementSVG(e, f, project.elements)).join('')}</g>`
       }
     }
-    return s + roots.map(e => elementSVG(e, frame, project.elements)).join('')
+    // Las fotos van como enlaces cortos: así no se vuelven a leer en cada cuadro
+    return lightImages(s + roots.map(e => elementSVG(e, frame, project.elements)).join(''))
   }, [project.elements, project.frames, frame, onion, viewCam]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pt = (e: React.PointerEvent | PointerEvent) => {

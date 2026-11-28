@@ -155,15 +155,24 @@ export async function exportHtml(p: Project, audioBlob: Blob | null, onProgress:
   const uniq: string[] = []
   const index = new Map<string, number>()
   const seq: number[] = []
+  // Las fotos se guardan una sola vez y los cuadros solo las nombran
+  const imgs: string[] = []
+  const imgIdx = new Map<string, number>()
+  const strip = (svg: string) => svg.replace(/href="(data:[^"]+)"/g, (m, d: string) => {
+    if (!d.slice(0, 60).includes(';base64,')) return m
+    let i = imgIdx.get(d)
+    if (i === undefined) { i = imgs.length; imgs.push(d); imgIdx.set(d, i) }
+    return `href="@@IMG${i}@@"`
+  })
   for (let f = 0; f < p.frames; f++) {
-    const svg = sceneSVG(p, f)
+    const svg = strip(sceneSVG(p, f))
     let i = index.get(svg)
     if (i === undefined) { i = uniq.length; uniq.push(svg); index.set(svg, i) }
     seq.push(i)
     if (f % 10 === 0) { onProgress(f + 1, p.frames); await new Promise(r => setTimeout(r, 0)) }
   }
   const audio = audioBlob && p.audio ? { src: await blobToDataUrl(audioBlob), offset: p.audio.offset / p.fps, volume: p.audio.volume } : null
-  const data = JSON.stringify({ w: p.width, h: p.height, fps: p.fps, bg: p.background, frames: uniq, seq, audio }).replace(/</g, '\\u003c')
+  const data = JSON.stringify({ w: p.width, h: p.height, fps: p.fps, bg: p.background, frames: uniq, seq, audio, imgs }).replace(/</g, '\\u003c')
   const title = (p.name || 'Animación').replace(/</g, '&lt;')
   const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>html,body{margin:0;height:100%;background:#111;font-family:system-ui,sans-serif}#w{height:100%;display:flex;flex-direction:column}#s{flex:1;display:grid;place-items:center;min-height:0}svg{max-width:100%;max-height:100%;cursor:pointer}#c{display:flex;gap:8px;align-items:center;padding:6px 10px;background:#222;color:#ddd}#c button{background:#0284c7;color:#fff;border:0;border-radius:4px;padding:4px 12px;font-size:15px;cursor:pointer}#c input{flex:1}</style></head>
@@ -173,6 +182,8 @@ const D=${data};
 const s=document.getElementById('s'),r=document.getElementById('r'),pl=document.getElementById('pl'),t=document.getElementById('t'),lp=document.getElementById('lp');
 s.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+D.w+' '+D.h+'" width="'+D.w+'" height="'+D.h+'">'+(D.bg?'<rect width="100%" height="100%" fill="'+D.bg+'"/>':'')+'<g id="g"></g></svg>';
 const g=document.getElementById('g');r.max=D.seq.length-1;
+const U=D.imgs.map(d=>{const[h,b]=d.split(',');const s=atob(b),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return URL.createObjectURL(new Blob([a],{type:h.slice(5).split(';')[0]}))});
+D.frames=D.frames.map(x=>x.replace(/@@IMG(\\d+)@@/g,(_,i)=>U[+i]));
 let f=0,on=false,t0=0,f0=0,last=-1;const a=D.audio?new Audio(D.audio.src):null;if(a)a.volume=D.audio.volume;
 function show(n){f=n;r.value=n;const i=D.seq[n];if(i!==last){g.innerHTML=D.frames[i];last=i}t.textContent=(n/D.fps).toFixed(1)+' s'}
 function au(){if(!a)return;a.pause();const x=f/D.fps-D.audio.offset;if(on&&x>=0&&x<a.duration){a.currentTime=x;a.play().catch(()=>{})}}

@@ -6,7 +6,7 @@ import { AI_PROMPT, extractSvg, importSvg } from './importSvg'
 import Library, { MIME, type Figura } from './Library'
 import Properties from './Properties'
 import Stage, { type Tool } from './Stage'
-import { download, getAudio, loadLocal, projectFile, putAudio, readProjectFile, saveLocal } from './storage'
+import { download, getAudio, loadLocal, loadStored, projectFile, putAudio, readProjectFile, saveLocal } from './storage'
 import Timeline, { type SelKey } from './Timeline'
 import type { El, Project } from './types'
 
@@ -126,6 +126,15 @@ export default function App() {
     return () => clearTimeout(t)
   }, [project])
 
+  // Copia completa del proyecto (la de localStorage puede faltar si tiene fotos pesadas)
+  useEffect(() => {
+    loadStored().then(p => {
+      if (!p) return
+      const cur = projRef.current
+      if (!cur || JSON.stringify(cur) !== JSON.stringify(p)) { live(p); setDialog(null) }
+    })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Audio guardado
   useEffect(() => { getAudio().then(b => { if (b) setAudioBlob(b) }).catch(() => {}) }, [])
   useEffect(() => {
@@ -210,6 +219,25 @@ export default function App() {
     } catch (e) { say((e as Error).message); return false }
   }
 
+  /** Foto o imagen como capa; las muy grandes se reducen para que el proyecto no pese tanto. */
+  const addImage = async (file: Blob, name: string) => {
+    const p = projRef.current
+    if (!p) return
+    const url = URL.createObjectURL(file)
+    try {
+      const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url })
+      const k = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight))
+      const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k)
+      const c = document.createElement('canvas'); c.width = w; c.height = h
+      c.getContext('2d')!.drawImage(img, 0, 0, w, h)
+      const data = c.toDataURL(file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.9)
+      const s = Math.min((p.width * 0.6) / w, (p.height * 0.6) / h)
+      const el = newElement('svg', p, { name, svg: `<image href="${data}" width="${w}" height="${h}" preserveAspectRatio="none"/>`, ow: w, oh: h }, { w: w * s, h: h * s, strokeWidth: 0 })
+      commit({ ...p, elements: [...p.elements, el] }); setSelected(el.id)
+      say('Imagen agregada')
+    } catch { say('No se pudo abrir esa imagen.') } finally { URL.revokeObjectURL(url) }
+  }
+
   const addFigura = (f: Figura, split: boolean, at?: [number, number]) =>
     doImport(f.svg, split, f.nombre, f.grupo === 'Laboratorio' ? 0.3 : 0.6, at)
 
@@ -255,6 +283,7 @@ export default function App() {
   const openFile = async (f: File) => {
     try {
       if (f.name.toLowerCase().endsWith('.svg')) { doImport(await f.text(), true, f.name.replace(/\.svg$/i, '')); return }
+      if (f.type.startsWith('image/')) { await addImage(f, f.name.replace(/\.[^.]+$/, '')); return }
       if (f.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(f.name)) { loadAudioFile(f); return }
       const { project: p, audio } = await readProjectFile(f)
       past.current = []; future.current = []
@@ -326,6 +355,8 @@ export default function App() {
       if (extractSvg(text)) { e.preventDefault(); doImport(text, true); return }
       const file = Array.from(e.clipboardData?.files ?? []).find(f => f.type === 'image/svg+xml')
       if (file) { e.preventDefault(); file.text().then(s => doImport(s, true)); return }
+      const img = Array.from(e.clipboardData?.files ?? []).find(f => f.type.startsWith('image/'))
+      if (img) { e.preventDefault(); addImage(img, 'Imagen pegada'); return }
       if (clip.current?.length) addMine(clip.current, 20)
     }
     window.addEventListener('keydown', onKey)
@@ -369,6 +400,10 @@ export default function App() {
         <button className="btn" onClick={saveFile} title="Ctrl+S">Guardar archivo</button>
         <span className="w-px h-6 bg-neutral-700 mx-1" />
         <button className="btn" onClick={() => setDialog('svg')}>Importar / pegar SVG</button>
+        <label className="btn cursor-pointer" title="PNG, JPG… También puede arrastrarla o pegarla con Ctrl+V">
+          🖼 Imagen
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) addImage(f, f.name.replace(/\.[^.]+$/, '')); e.target.value = '' }} />
+        </label>
         <button className="btn" title="Agrega una cámara para acercarse, seguir algo o girar la escena" onClick={() => {
           const cam = project.elements.find(e => e.type === 'camera')
           if (cam) { setSelected(cam.id); return }
@@ -392,7 +427,7 @@ export default function App() {
         <button className="btn" onClick={redo} disabled={!future.current.length} title="Ctrl+Y">↷</button>
         <div className="flex-1" />
         <button className="btn btn-primary" onClick={() => { setPlaying(false); setDialog('export') }}>Exportar…</button>
-        <input ref={fileInput} type="file" className="hidden" accept=".json,.svg,audio/*" onChange={e => { const f = e.target.files?.[0]; if (f) openFile(f); e.target.value = '' }} />
+        <input ref={fileInput} type="file" className="hidden" accept=".json,.svg,audio/*,image/*" onChange={e => { const f = e.target.files?.[0]; if (f) openFile(f); e.target.value = '' }} />
       </div>
 
       <div className="flex-1 flex min-h-0">

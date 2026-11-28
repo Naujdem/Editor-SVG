@@ -28,6 +28,10 @@ Hecho: todo lo del README. Código en `src/`:
 - Texto con «Escrito» (máquina de escribir), reutilizando la propiedad `draw`.
 - Cámara (tipo `camera`, una sola): su recuadro se anima como cualquier capa (Acercar = ancho); exportación y «Vista de cámara» la aplican.
 
+- Exportar HTML (`exportHtml`): un archivo con reproductor; cuadros repetidos y fotos se guardan una sola vez.
+- Imágenes (PNG/JPG/WebP): botón «🖼 Imagen», arrastrar o Ctrl+V; se reducen a 2048 px como máximo y van como capa tipo svg con `<image>`. En el lienzo las fotos se pasan a enlaces blob para no releerlas en cada cuadro.
+- El proyecto se guarda también en IndexedDB (las fotos pueden pasar el límite de localStorage).
+
 ## Ideas pendientes (en orden sugerido)
 1. Editar nodos de los trazos a mano.
 2. Pedirle a la IA desde dentro del editor que dibuje o anime (requiere clave de API).

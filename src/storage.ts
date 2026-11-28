@@ -10,7 +10,14 @@ export function loadLocal(): Project | null {
 }
 
 export function saveLocal(p: Project) {
-  try { localStorage.setItem(KEY, JSON.stringify(p)) } catch { /* sin espacio */ }
+  const json = JSON.stringify(p)
+  // Con fotos el proyecto puede pasar el límite del navegador: IndexedDB guarda siempre la copia completa
+  try { localStorage.setItem(KEY, json) } catch { try { localStorage.removeItem(KEY) } catch { /* nada */ } }
+  putFile('project', new Blob([json])).catch(() => {})
+}
+
+export async function loadStored(): Promise<Project | null> {
+  try { const b = await getFile('project'); return b ? (JSON.parse(await b.text()) as Project) : null } catch { return null }
 }
 
 // El audio es pesado: va en IndexedDB
@@ -20,6 +27,25 @@ function db(): Promise<IDBDatabase> {
     r.onupgradeneeded = () => r.result.createObjectStore('files')
     r.onsuccess = () => res(r.result)
     r.onerror = () => rej(r.error)
+  })
+}
+
+async function putFile(key: string, blob: Blob | null) {
+  const d = await db()
+  await new Promise<void>((res, rej) => {
+    const tx = d.transaction('files', 'readwrite')
+    if (blob) tx.objectStore('files').put(blob, key)
+    else tx.objectStore('files').delete(key)
+    tx.oncomplete = () => res()
+    tx.onerror = () => rej(tx.error)
+  })
+}
+async function getFile(key: string): Promise<Blob | null> {
+  const d = await db()
+  return new Promise(res => {
+    const r = d.transaction('files').objectStore('files').get(key)
+    r.onsuccess = () => res((r.result as Blob) ?? null)
+    r.onerror = () => res(null)
   })
 }
 

@@ -7,6 +7,7 @@ Editor de animaciones en SVG para hacer las animaciones de los videos de NaujCie
 - **Nuevo proyecto** con tamaño (1080p, 4K, vertical, cuadrado), **cuadros por segundo** (12–60) y duración. Los fps se pueden cambiar después: las claves se reacomodan para conservar los tiempos.
 - **Dibujar**: rectángulo, elipse, polígono/estrella, línea, flecha, lápiz libre y texto.
 - **Biblioteca** con 102 figuras de 100ciencias (buscar, clic o arrastrar) y «Mis figuras» para reutilizar capas propias.
+- **Imágenes y fotos** (PNG, JPG) como capas animables: botón, arrastrar o Ctrl+V.
 - **Importar SVG** (archivo, pegar código o Ctrl+V sobre el editor), con opción de **separar cada grupo en su propia capa**. Incluye una instrucción lista para pedirle el dibujo a una IA.
 - **Línea de tiempo por cuadros**: fotogramas clave (rombos) por elemento y por propiedad, arrastrables; curvas lineal, acelera, frena, suave y salto; cuadro de entrada y salida de cada capa.
 - Propiedades animables: posición, tamaño, rotación, opacidad, colores de relleno y borde, grosor y **«dibujado»** (el contorno se va trazando).
@@ -17,7 +18,7 @@ Editor de animaciones en SVG para hacer las animaciones de los videos de NaujCie
 - **Cámara** animable para acercarse, seguir algo o girar la escena.
 - **Papel cebolla**, bucle, reproducción en tiempo real.
 - **Una pista de audio** con forma de onda por cuadro, arrastrable para cuadrarla, y audio al pasar cuadro a cuadro.
-- **Exportar**: secuencia PNG en .zip (con transparencia, ideal para DaVinci), video MP4 H.264 con audio (Chrome/Edge) y el cuadro actual en PNG.
+- **Exportar**: secuencia PNG en .zip (con transparencia, ideal para DaVinci), video MP4 H.264 con audio (Chrome/Edge) una página web HTML con reproductor y el cuadro actual en PNG.
 - Guardado automático en el navegador y archivo de proyecto `.anim.json` (incluye el audio).
 
 ## Desarrollo
