@@ -157,7 +157,7 @@ export default function App() {
   }, [audioBlob])
   useEffect(() => {
     if (!audioBlob || !project) return
-    computePeaks(audioBlob, project.fps).then(setPeaks).catch(() => say('No se pudo leer el audio.'))
+    computePeaks(audioBlob, project.fps).then(setPeaks).catch(() => say('No se pudo leer el audio de ese archivo. Pruebe con MP3, WAV o un MP4 normal.'))
   }, [audioBlob, project?.fps]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- Reproducción ---
@@ -298,7 +298,8 @@ export default function App() {
     try {
       if (f.name.toLowerCase().endsWith('.svg')) { doImport(await f.text(), true, f.name.replace(/\.svg$/i, '')); return }
       if (f.type.startsWith('image/')) { await addImage(f, f.name.replace(/\.[^.]+$/, '')); return }
-      if (f.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(f.name)) { loadAudioFile(f); return }
+      // Un video (MP4, MOV…) también sirve: se usa su audio para cuadrar la animación
+      if (f.type.startsWith('audio/') || f.type.startsWith('video/') || /\.(mp3|wav|ogg|m4a|aac|flac|mp4|mov|webm|mkv)$/i.test(f.name)) { loadAudioFile(f); return }
       const { project: p, audio } = await readProjectFile(f)
       past.current = []; future.current = []
       live(p); setFrameRaw(0); setSelected(null)
@@ -425,7 +426,7 @@ export default function App() {
         }}>🎥 Cámara</button>
         <label className="btn cursor-pointer">
           ♪ {project.audio ? 'Cambiar audio' : 'Agregar audio'}
-          <input type="file" accept="audio/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) loadAudioFile(f); e.target.value = '' }} />
+          <input type="file" accept="audio/*,video/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) loadAudioFile(f); e.target.value = '' }} />
         </label>
         {project.audio && (
           <span className="flex items-center gap-1 text-xs">
@@ -439,7 +440,7 @@ export default function App() {
         <button className="btn" onClick={redo} disabled={!future.current.length} title="Ctrl+Y">↷</button>
         <div className="flex-1" />
         <button className="btn btn-primary" onClick={() => { setPlaying(false); setDialog('export') }}>Exportar…</button>
-        <input ref={fileInput} type="file" className="hidden" accept=".json,.svg,audio/*,image/*" onChange={e => { const f = e.target.files?.[0]; if (f) openFile(f); e.target.value = '' }} />
+        <input ref={fileInput} type="file" className="hidden" accept=".json,.svg,audio/*,video/*,image/*" onChange={e => { const f = e.target.files?.[0]; if (f) openFile(f); e.target.value = '' }} />
       </div>
 
       <div className="flex-1 flex min-h-0">
