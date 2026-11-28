@@ -33,12 +33,14 @@ function mineThumb(els: El[]) {
 
 interface Props {
   onAdd: (f: Figura, split: boolean) => void
+  noText: boolean
+  setNoText: (b: boolean) => void
   onAddMine: (els: El[]) => void
   selectedTree: El[]
   say: (m: string) => void
 }
 
-export default function Library({ onAdd, onAddMine, selectedTree, say }: Props) {
+export default function Library({ onAdd, onAddMine, selectedTree, say, noText, setNoText }: Props) {
   const [figs, setFigs] = useState<Figura[] | null>(null)
   const [q, setQ] = useState('')
   const [split, setSplit] = useState(false)
@@ -104,6 +106,7 @@ export default function Library({ onAdd, onAddMine, selectedTree, say }: Props) 
     <div className="p-3 space-y-3">
       <input className="w-full" placeholder="Buscar: célula, núcleo, microscopio…" value={q} onChange={e => setQ(e.target.value)} />
       <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={split} onChange={e => setSplit(e.target.checked)} />Separar cada parte en su propia capa</label>
+      <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={noText} onChange={e => setNoText(e.target.checked)} />Quitar textos (solo el dibujo)</label>
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">

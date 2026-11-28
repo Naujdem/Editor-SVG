@@ -65,6 +65,7 @@ export default function App() {
   const [dialog, setDialog] = useState<null | 'new' | 'svg' | 'export'>(() => (loadLocal() ? null : 'new'))
   const [toast, setToast] = useState<string | null>(null)
   const [panel, setPanel] = useState<'props' | 'lib'>('props')
+  const [noText, setNoText] = useState(false)
   const audioEl = useRef<HTMLAudioElement | null>(null)
   const clip = useRef<El[] | null>(null)
   const projRef = useRef(project)
@@ -238,7 +239,7 @@ export default function App() {
   }
 
   const addFigura = (f: Figura, split: boolean, at?: [number, number]) =>
-    doImport(f.svg, split, f.nombre, f.grupo === 'Laboratorio' ? 0.3 : 0.6, at)
+    doImport(noText ? f.svg.replace(/<text[\s\S]*?<\/text>/g, '') : f.svg, split, f.nombre, f.grupo === 'Laboratorio' ? 0.3 : 0.6, at)
 
   /** Agrega capas guardadas o copiadas (con sus grupos), con id nuevos. */
   const addMine = (src: El[], dx = 0) => {
@@ -448,7 +449,7 @@ export default function App() {
             ))}
           </div>
           <div className="flex-1 overflow-y-auto">
-          {panel === 'lib' ? <Library onAdd={(f, sp) => addFigura(f, sp)} onAddMine={els => addMine(els)} selectedTree={selection.flatMap(id => subtree(id, project.elements))} say={say} /> : <Properties
+          {panel === 'lib' ? <Library noText={noText} setNoText={setNoText} onAdd={(f, sp) => addFigura(f, sp)} onAddMine={els => addMine(els)} selectedTree={selection.flatMap(id => subtree(id, project.elements))} say={say} /> : <Properties
             key={selection.length > 1 ? 'varias' : sel?.id ?? 'proyecto'}
             project={project} frame={frame} selected={selected} setSelected={setSelected} selKey={selKey}
             selection={selection} onGroup={doGroup} onUngroup={doUngroup} onDuplicate={() => duplicate(project, selection)}

@@ -34,7 +34,9 @@ Hecho: todo lo del README. Código en `src/`:
 
 - Biblioteca ampliada: 1421 escenas de las lecciones de 100ciencias (todas las áreas de biología y química, cada fase por separado) en `public/biblioteca/` (un JSON por grupo + `index.json` con nombres para buscar). Se cargan solo al abrir el grupo o al buscar (3 letras o más). Para regenerarlas: `herramientas/render-escenas-100ciencias.tsx`.
 
+- Nodos: botón «✎ Nodos» con un trazo seleccionado; cada par de números del trazo es un punto arrastrable (solo trazos con comandos absolutos M L Q C T S, como los del lápiz y las transformaciones). Si la forma está animada, el cambio queda como clave en el cuadro actual. El recuadro de selección no se recalcula al mover nodos.
+- Biblioteca: opción «Quitar textos» para traer solo el dibujo.
+
 ## Ideas pendientes (en orden sugerido)
-1. Editar nodos de los trazos a mano.
 2. Pedirle a la IA desde dentro del editor que dibuje o anime (requiere clave de API).
-3. Biblioteca: separar textos y puntos de avance de las escenas para que salgan solo los dibujos.
+3. Biblioteca: quitar también los puntos de avance que traen algunas escenas.

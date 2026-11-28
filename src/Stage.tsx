@@ -26,6 +26,7 @@ type Drag =
   | { kind: 'band'; x0: number; y0: number; add: string[] }
   | { kind: 'resize'; id: string; started?: boolean }
   | { kind: 'pathkey'; id: string; f: number; started?: boolean }
+  | { kind: 'node'; id: string; i: number; started?: boolean }
   | { kind: 'rotate'; id: string; started?: boolean }
   | { kind: 'create'; id: string; x0: number; y0: number }
   | { kind: 'pen'; pts: [number, number][] }
@@ -46,6 +47,19 @@ function lightImages(svg: string): string {
     }
     return `href="${u}"`
   })
+}
+
+/** Pares de números del trazo (solo comandos absolutos M L Q C T S Z, que son los del lápiz y las transformaciones). */
+export function nodesOf(d: string): [number, number][] | null {
+  if (!/^[\sMLQCTSZ\d.,eE-]+$/.test(d)) return null
+  const nums = d.match(/-?\d*\.?\d+(?:e-?\d+)?/gi)?.map(Number) ?? []
+  const out: [number, number][] = []
+  for (let i = 0; i + 1 < nums.length; i += 2) out.push([nums[i], nums[i + 1]])
+  return out
+}
+function setNode(d: string, i: number, x: number, y: number): string {
+  let k = -1
+  return d.replace(/-?\d*\.?\d+(?:e-?\d+)?/gi, m => { k++; return k === i * 2 ? String(Math.round(x * 10) / 10) : k === i * 2 + 1 ? String(Math.round(y * 10) / 10) : m })
 }
 
 function smoothPath(pts: [number, number][]): string {
@@ -75,6 +89,7 @@ export default function Stage(props: Props) {
   const [band, setBand] = useState<[number, number, number, number] | null>(null)
   const [showPath, setShowPath] = useState(true)
   const [camView, setCamView] = useState(false)
+  const [nodeEdit, setNodeEdit] = useState(false)
   const worldRef = useRef<SVGGElement>(null)
   const cam = cameraOf(project)
   const viewCam = camView && !!cam
@@ -132,6 +147,10 @@ export default function Stage(props: Props) {
     const p = projRef.current
     ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
 
+    if (handle?.startsWith('nd:') && selEl) {
+      drag.current = { kind: 'node', id: selEl.id, i: Number(handle.slice(3)) }
+      return
+    }
     if (handle?.startsWith('pk:') && selEl) {
       drag.current = { kind: 'pathkey', id: selEl.id, f: Number(handle.slice(3)) }
       return
@@ -220,6 +239,21 @@ export default function Stage(props: Props) {
         np = applyProps(np, it.id, { x: Math.round(nx), y: Math.round(ny) }, frame, autoKey)
       }
       live(np)
+      return
+    }
+    if (d.kind === 'node') {
+      const el = p.elements.find(q => q.id === d.id)
+      if (!el) return
+      if (!d.started) { checkpoint(); d.started = true }
+      const c = propsAt(el, frame)
+      let [lx, ly] = toLocal(el, p.elements, frame, x, y)
+      lx -= c.x; ly -= c.y
+      const r = (-c.rotation * Math.PI) / 180
+      ;[lx, ly] = [lx * Math.cos(r) - ly * Math.sin(r), lx * Math.sin(r) + ly * Math.cos(r)]
+      lx /= c.w / (el.ow || c.w); ly /= c.h / (el.oh || c.h)
+      const nd = setNode(c.d ?? el.d ?? '', d.i, lx, ly)
+      // Si la forma está animada, el cambio queda como clave en este cuadro
+      live(mapEl(p, d.id, q => (q.tracks.d?.length ? { ...q, tracks: { ...q.tracks, d: setKeyframe(q.tracks.d, frame, nd) } } : { ...q, d: nd })))
       return
     }
     if (d.kind === 'pathkey') {
@@ -384,6 +418,18 @@ export default function Stage(props: Props) {
               </g>
             )
           })()}
+          {nodeEdit && selEl?.type === 'path' && selProps && selVisible && (() => {
+            const pts = nodesOf(selProps.d ?? selEl.d ?? '')
+            if (!pts) return null
+            const sx = selProps.w / (selEl.ow || selProps.w), sy = selProps.h / (selEl.oh || selProps.h)
+            return (
+              <g transform={`${ancestorTransform(selEl, project.elements, frame)} translate(${selProps.x} ${selProps.y}) rotate(${selProps.rotation})`}>
+                {pts.map(([px, py], i) => (
+                  <circle key={i} data-handle={`nd:${i}`} cx={px * sx} cy={py * sy} r={(pts.length > 120 ? 3.5 : 5) * ui} fill="#fff" stroke="#a855f7" strokeWidth={1.5 * ui} style={{ cursor: 'move' }} />
+                ))}
+              </g>
+            )
+          })()}
           {selEl && selProps && selVisible && (
             <g transform={`${ancestorTransform(selEl, project.elements, frame)} translate(${selProps.x} ${selProps.y}) rotate(${selProps.rotation})`}>
               <rect x={-selProps.w / 2} y={-selProps.h / 2} width={selProps.w} height={selProps.h} fill="none" stroke="#0ea5e9" strokeWidth={1.5 * ui} strokeDasharray={`${6 * ui} ${4 * ui}`} pointerEvents="none" />
@@ -402,6 +448,7 @@ export default function Stage(props: Props) {
         </svg>
       </div>
       <div className="absolute right-3 bottom-3 flex items-center gap-1 bg-neutral-800/90 rounded px-2 py-1 text-xs">
+        {selEl?.type === 'path' && <button className={`px-1.5 rounded mr-1 ${nodeEdit ? 'text-purple-400' : 'text-neutral-400'}`} onClick={() => setNodeEdit(!nodeEdit)} title="Mostrar los puntos del trazo para corregir la forma">✎ Nodos</button>}
         {cam && <button className={`px-1.5 rounded mr-1 ${camView ? 'text-orange-400' : 'text-neutral-400'}`} onClick={() => setCamView(!camView)} title="Ver lo que graba la cámara (así se exporta)">🎥 {camView ? 'Vista de cámara' : 'Vista libre'}</button>}
         <button className={`px-1.5 rounded mr-1 ${showPath ? 'text-amber-300' : 'text-neutral-500'}`} onClick={() => setShowPath(!showPath)} title="Mostrar la trayectoria de la capa seleccionada">〰 Trayectoria</button>
         <button className="px-1 hover:text-white" onClick={() => setZoom(Math.max(0.05, scale / 1.25))}>−</button>
