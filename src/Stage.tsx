@@ -503,7 +503,7 @@ export default function Stage(props: Props) {
               <g transform={ancestorTransform(selEl, project.elements, frame)}>
                 <polyline points={pts.join(' ')} fill="none" stroke="#f59e0b" strokeWidth={2 * ui} strokeDasharray={`${6 * ui} ${5 * ui}`} vectorEffect="non-scaling-stroke" pointerEvents="none" />
                 {pts.map((pp, i) => i % step === 0 && <circle key={'t' + i} cx={pp.split(',')[0]} cy={pp.split(',')[1]} r={2 * ui} fill="#f59e0b" pointerEvents="none" />)}
-                {keys.map(f => {
+                {keys.length <= 40 && keys.map(f => {
                   const c = propsAt(selEl, f)
                   return <rect key={f} data-handle={`pk:${f}`} x={c.x - 6 * ui} y={c.y - 6 * ui} width={12 * ui} height={12 * ui} transform={`rotate(45 ${c.x} ${c.y})`} fill={f === frame ? '#fcd34d' : '#fff'} stroke="#f59e0b" strokeWidth={2 * ui} style={{ cursor: 'move' }}><title>{`Clave del cuadro ${f}: arrastre para cambiar el recorrido`}</title></rect>
                 })}

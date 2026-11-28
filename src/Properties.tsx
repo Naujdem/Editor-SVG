@@ -3,6 +3,7 @@ import { EASE_BEZ, propsAt, subtree } from './anim'
 import { applyProps, changeFps, mapEl, removeTree, setDuration, setPivot, toggleKey } from './edit'
 import { MORPHABLE, morphInto } from './morph'
 import { EFFECTS, applyEffect } from './effects'
+import { PATH_LABEL, applyFollow, type FollowOpts, type PathKind } from './followPath'
 import type { SelKey } from './Timeline'
 import type { AnimProp, Ease, El, Project } from './types'
 
@@ -209,6 +210,7 @@ export default function Properties(p: Props) {
       )}
 
       <EffectsBox {...p} />
+      {!isCam && <FollowBox {...p} />}
       {isCam && <p className="text-[11px] text-orange-300/90">El recuadro naranja es lo que se graba al exportar. Muévalo, cambie «Acercar» o gírelo, con claves como cualquier capa. Con «Vista de cámara» (abajo del lienzo) ve el resultado. Para quitarla, ocúltela 👁 o bórrela.</p>}
       {el.type === 'group' && <p className="text-[11px] text-amber-200/80">Grupo de {project.elements.filter(x => x.parent === el.id).length} capas. Lo que anime aquí mueve todo el conjunto; cada parte conserva su propia animación. Doble clic en el lienzo para entrar a sus partes.</p>}
       {el.parent && <p className="text-[11px] text-neutral-500">Está dentro de un grupo: su posición se mide desde el centro del grupo.</p>}
@@ -585,6 +587,58 @@ function CurveEditor({ bez, onChange, onStart }: { bez: [number, number, number,
         {presets.map(([l, b]) => <button key={l} className="btn text-[10px] px-1.5 py-0.5" onClick={() => { onStart(); onChange(b) }}>{l}</button>)}
       </div>
       <p className="text-[10px] text-neutral-500">Arrastre los puntos blancos. Si la curva sube rápido, arranca rápido; si pasa la línea de arriba, se pasa y regresa (rebote).</p>
+    </div>
+  )
+}
+
+/** Recorrido en bucle: la capa da vueltas por una forma (o por un trazo del lienzo). */
+function FollowBox(p: Props) {
+  const { project, frame, selected, commit } = p
+  const el = project.elements.find(e => e.id === selected)!
+  const [open, setOpen] = useState(false)
+  const [o, setO] = useState<FollowOpts>({ kind: 'circle', size: 300, lapSecs: 2, from: frame, to: project.frames - 1, reverse: false, pingpong: false, orient: false, centered: false })
+  const [err, setErr] = useState<string | null>(null)
+  const up = (k: Partial<FollowOpts>) => setO({ ...o, ...k })
+  const layers = project.elements.filter(e => e.id !== el.id && e.parent === el.parent && MORPHABLE.includes(e.type))
+  const fps = project.fps
+  const laps = (o.to - o.from) / (o.lapSecs * fps)
+  return (
+    <div className="rounded border border-teal-800/70 bg-teal-950/30 p-2 space-y-2">
+      <button className="panel-title text-teal-300 w-full text-left" onClick={() => { setOpen(!open); up({ from: frame }) }}>{open ? '▾' : '▸'} Recorrido en bucle</button>
+      {open && <>
+        <select className="w-full" value={o.kind} onChange={e => up({ kind: e.target.value as PathKind, pingpong: ['line', 'semicircle', 'wave'].includes(e.target.value) ? true : o.pingpong })}>
+          {(Object.keys(PATH_LABEL) as PathKind[]).map(k => <option key={k} value={k} disabled={k === 'layer' && !layers.length}>{PATH_LABEL[k]}{k === 'layer' && !layers.length ? ' (dibuje uno primero)' : ''}</option>)}
+        </select>
+        {o.kind === 'layer'
+          ? <select className="w-full" value={o.layerId ?? ''} onChange={e => up({ layerId: e.target.value })}>
+              <option value="" disabled>Elija la capa del recorrido…</option>
+              {layers.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+          : <div className="grid grid-cols-[1fr_90px] items-center gap-2 text-xs">
+              <span className="text-neutral-400">Tamaño del recorrido</span>
+              <Num value={o.size} min={10} step={20} suffix="px" onChange={v => up({ size: v })} />
+            </div>}
+        <div className="grid grid-cols-[1fr_90px] items-center gap-2 text-xs">
+          <span className="text-neutral-400">Una vuelta dura</span>
+          <Num value={o.lapSecs} min={0.1} step={0.25} suffix="s" onChange={v => up({ lapSecs: v })} />
+          <span className="text-neutral-400">Desde el cuadro</span>
+          <Num value={o.from} min={0} max={project.frames - 2} onChange={v => up({ from: Math.round(v) })} />
+          <span className="text-neutral-400">Hasta el cuadro</span>
+          <Num value={o.to} min={1} max={project.frames - 1} onChange={v => up({ to: Math.round(v) })} />
+        </div>
+        <div className="text-[11px] text-neutral-500">≈ {laps.toFixed(1)} vueltas en {((o.to - o.from) / fps).toFixed(1)} s</div>
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+          <label className="flex items-center gap-1"><input type="checkbox" checked={o.reverse} onChange={e => up({ reverse: e.target.checked })} />Al revés</label>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={o.pingpong} onChange={e => up({ pingpong: e.target.checked })} />Ir y volver</label>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={o.orient} onChange={e => up({ orient: e.target.checked })} />Girar con el camino</label>
+          {(o.kind === 'circle' || o.kind === 'eight') && <label className="flex items-center gap-1"><input type="checkbox" checked={!!o.centered} onChange={e => up({ centered: e.target.checked })} />Alrededor de donde está</label>}
+        </div>
+        <button className="btn w-full bg-teal-700 hover:bg-teal-600" onClick={() => {
+          try { setErr(null); commit(applyFollow(project, el.id, o)) } catch (e) { setErr((e as Error).message) }
+        }}>Aplicar recorrido</button>
+        {err && <p className="text-[11px] text-amber-300">{err}</p>}
+        <p className="text-[10px] text-neutral-500">Crea claves de posición (se ven en la trayectoria naranja). Para cambiarlo, ajuste y vuelva a aplicar: reemplaza las claves de ese tramo. Con «Un trazo o figura del lienzo» dibuje antes el camino con el lápiz o una figura; luego puede ocultarlo con 👁.</p>
+      </>}
     </div>
   )
 }

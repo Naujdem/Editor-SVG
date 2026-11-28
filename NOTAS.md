@@ -61,4 +61,6 @@ Probado de punta a punta: estilos aislados, grupo animado con edición interna, 
 
 - Pivote (`pivot: [u, v]`, −0,5…0,5 del recuadro; la posición X/Y es la del pivote): giro, tamaño y espejo ocurren desde ese punto. Cuadrícula 3×3 en el panel y punto ✛ naranja arrastrable en el lienzo (imán a esquinas/bordes/centro; Alt sin imán). `setPivot` corrige la posición fija y las claves para que la capa no se mueva. Tiradores de tamaño: la esquina arrastrada sigue al puntero y el pivote queda fijo. Grupos, desagrupar, nodos y `toLocal`/`ancestorTransform` ya tienen en cuenta pivote y espejo (antes el espejo de un grupo no se consideraba). La cámara no usa pivote.
 
+- Recorrido en bucle (`followPath.ts`): círculo, semicírculo, línea, cuadrado, triángulo, ocho, onda o una figura/trazo del lienzo (mismo nivel). Opciones: tamaño, segundos por vuelta, desde/hasta, al revés, ir y volver, girar con el camino, alrededor de donde está. Se hornea en claves de posición (y giro) a velocidad pareja; cerrados o de ida y vuelta usan recorrido curvo con ~24 claves por vuelta; abiertos que reinician usan ~60 claves rectas y salto al reiniciar (para que no haya picos). Con más de 40 claves la trayectoria no dibuja rombos.
+
 ## Ideas pendientes (en orden sugerido)
