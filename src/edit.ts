@@ -1,5 +1,5 @@
-import { propsAt, setKeyframe } from './anim'
-import type { AnimProp, El, Project } from './types'
+import { newElement, propsAt, setKeyframe, subtree } from './anim'
+import type { AnimProp, El, Keyframe, Project } from './types'
 
 export function mapEl(p: Project, id: string, fn: (e: El) => El): Project {
   return { ...p, elements: p.elements.map(e => (e.id === id ? fn(e) : e)) }
@@ -86,4 +86,92 @@ export function changeFps(p: Project, fps: number): Project {
       tracks: Object.fromEntries(Object.entries(e.tracks).map(([k, t]) => [k, t!.map(kf => ({ ...kf, frame: f(kf.frame) }))])),
     })),
   }
+}
+
+/** Une capas hermanas (mismo grupo padre) en un grupo nuevo, sin que cambien de lugar. */
+export function groupEls(p: Project, ids: string[], frame: number): { project: Project; groupId: string } | null {
+  const first = p.elements.find(e => ids.includes(e.id))
+  if (!first) return null
+  const members = p.elements.filter(e => ids.includes(e.id) && e.parent === first.parent)
+  if (!members.length) return null
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const e of members) {
+    const q = propsAt(e, frame)
+    const r = (q.rotation * Math.PI) / 180
+    for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const lx = (cx * q.w) / 2, ly = (cy * q.h) / 2
+      const X = q.x + lx * Math.cos(r) - ly * Math.sin(r), Y = q.y + lx * Math.sin(r) + ly * Math.cos(r)
+      x0 = Math.min(x0, X); y0 = Math.min(y0, Y); x1 = Math.max(x1, X); y1 = Math.max(y1, Y)
+    }
+  }
+  const cx = Math.round((x0 + x1) / 2), cy = Math.round((y0 + y1) / 2)
+  const w = Math.max(1, Math.round(x1 - x0)), h = Math.max(1, Math.round(y1 - y0))
+  const n = p.elements.filter(e => e.type === 'group').length + 1
+  const g: El = newElement('group', p, { name: `Grupo ${n}`, ow: w, oh: h, parent: first.parent }, { x: cx, y: cy, w, h, strokeWidth: 0 })
+  g.inFrame = Math.min(...members.map(m => m.inFrame))
+  g.outFrame = Math.max(...members.map(m => m.outFrame))
+  const shift = (e: El): El => ({
+    ...e,
+    parent: g.id,
+    base: { ...e.base, x: e.base.x - cx, y: e.base.y - cy },
+    tracks: {
+      ...e.tracks,
+      ...(e.tracks.x ? { x: e.tracks.x.map(k => ({ ...k, value: Number(k.value) - cx })) } : {}),
+      ...(e.tracks.y ? { y: e.tracks.y.map(k => ({ ...k, value: Number(k.value) - cy })) } : {}),
+    },
+  })
+  const memberIds = new Set(members.map(m => m.id))
+  // El grupo queda donde estaba la capa de más arriba
+  const lastIdx = Math.max(...members.map(m => p.elements.indexOf(m)))
+  const els: El[] = []
+  p.elements.forEach((e, i) => {
+    els.push(memberIds.has(e.id) ? shift(e) : e)
+    if (i === lastIdx) els.push(g)
+  })
+  return { project: { ...p, elements: els }, groupId: g.id }
+}
+
+/** Deshace un grupo; las capas quedan donde se ven en el cuadro actual. */
+export function ungroup(p: Project, groupId: string, frame: number): Project {
+  const g = p.elements.find(e => e.id === groupId)
+  if (!g || g.type !== 'group') return p
+  const q = propsAt(g, frame)
+  const sx = q.w / (g.ow || q.w), sy = q.h / (g.oh || q.h)
+  const r = (q.rotation * Math.PI) / 180
+  const tx = (x: number, y: number) => {
+    const lx = x * sx, ly = y * sy
+    return [q.x + lx * Math.cos(r) - ly * Math.sin(r), q.y + lx * Math.sin(r) + ly * Math.cos(r)]
+  }
+  const els = p.elements.filter(e => e.id !== groupId).map(e => {
+    if (e.parent !== groupId) return e
+    const tracks = { ...e.tracks }
+    // Se convierten las claves de posición punto a punto
+    if (tracks.x || tracks.y) {
+      const frames = [...new Set([...(tracks.x ?? []), ...(tracks.y ?? [])].map(k => k.frame))]
+      const nx: Keyframe[] = [], ny: Keyframe[] = []
+      for (const f of frames.sort((a, b) => a - b)) {
+        const c = propsAt(e, f)
+        const [X, Y] = tx(c.x, c.y)
+        const ease = (tracks.x ?? tracks.y)!.find(k => k.frame === f)?.ease ?? 'easeInOut'
+        nx.push({ frame: f, value: Math.round(X), ease }); ny.push({ frame: f, value: Math.round(Y), ease })
+      }
+      tracks.x = nx; tracks.y = ny
+    }
+    const scaleTrack = (k: 'w' | 'h', s: number) => { if (tracks[k]) tracks[k] = tracks[k]!.map(kf => ({ ...kf, value: Number(kf.value) * s })) }
+    scaleTrack('w', sx); scaleTrack('h', sy)
+    if (tracks.rotation) tracks.rotation = tracks.rotation.map(kf => ({ ...kf, value: Number(kf.value) + q.rotation }))
+    if (tracks.opacity) tracks.opacity = tracks.opacity.map(kf => ({ ...kf, value: Number(kf.value) * q.opacity }))
+    const [X, Y] = tx(e.base.x, e.base.y)
+    return {
+      ...e, parent: g.parent, tracks,
+      base: { ...e.base, x: Math.round(X), y: Math.round(Y), w: e.base.w * sx, h: e.base.h * sy, rotation: e.base.rotation + q.rotation, opacity: e.base.opacity * q.opacity },
+    }
+  })
+  return { ...p, elements: els }
+}
+
+export function removeTree(p: Project, ids: string[]): Project {
+  const gone = new Set<string>()
+  for (const id of ids) subtree(id, p.elements).forEach(e => gone.add(e.id))
+  return { ...p, elements: p.elements.filter(e => !gone.has(e.id)) }
 }

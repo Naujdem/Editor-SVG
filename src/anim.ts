@@ -78,7 +78,7 @@ export function polygonPoints(w: number, h: number, sides: number, star: boolean
 }
 
 /** Dibuja un elemento como texto SVG en el cuadro indicado. */
-export function elementSVG(el: El, frame: number, extraAttr = ''): string {
+export function elementSVG(el: El, frame: number, all: El[] = []): string {
   if (!el.visible || frame < el.inFrame || frame > el.outFrame) return ''
   const p = propsAt(el, frame)
   const fill = el.noFill ? 'none' : p.fill
@@ -119,15 +119,20 @@ export function elementSVG(el: El, frame: number, extraAttr = ''): string {
       body = `<g transform="scale(${sx} ${sy})"><text text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif" font-size="${fs}" font-weight="${el.fontWeight ?? 600}" fill="${esc(String(p.fill))}" stroke="${p.strokeWidth > 0 ? esc(String(p.stroke)) : 'none'}" stroke-width="${p.strokeWidth}" paint-order="stroke">${tspans}</text></g>`
       break
     }
+    case 'group': {
+      const sx = w / (el.ow || w), sy = h / (el.oh || h)
+      body = `<g transform="scale(${sx} ${sy})">${all.filter(c => c.parent === el.id).map(c => elementSVG(c, frame, all)).join('')}</g>`
+      break
+    }
     case 'svg':
       body = `<svg x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" viewBox="${el.ox ?? 0} ${el.oy ?? 0} ${el.ow} ${el.oh}" preserveAspectRatio="none" overflow="visible">${el.svg}</svg>`
       break
   }
-  return `<g data-id="${el.id}" transform="translate(${p.x} ${p.y}) rotate(${p.rotation})" opacity="${p.opacity}"${extraAttr}>${body}</g>`
+  return `<g data-id="${el.id}" transform="translate(${p.x} ${p.y}) rotate(${p.rotation})" opacity="${p.opacity}">${body}</g>`
 }
 
 export function sceneSVG(project: Project, frame: number): string {
-  return project.elements.map(e => elementSVG(e, frame)).join('')
+  return project.elements.filter(e => !e.parent).map(e => elementSVG(e, frame, project.elements)).join('')
 }
 
 export function frameSVGDocument(project: Project, frame: number, withBg: boolean): string {
@@ -138,7 +143,7 @@ export function frameSVGDocument(project: Project, frame: number, withBg: boolea
 export function newElement(type: El['type'], project: Project, extra: Partial<El> = {}, base: Partial<Base> = {}): El {
   const names: Record<El['type'], string> = {
     rect: 'Rectángulo', ellipse: 'Elipse', polygon: 'Polígono', line: 'Línea',
-    path: 'Trazo', text: 'Texto', svg: 'SVG',
+    path: 'Trazo', text: 'Texto', svg: 'SVG', group: 'Grupo',
   }
   const n = project.elements.filter(e => e.type === type).length + 1
   return {
@@ -163,3 +168,48 @@ export const fmtTime = (frame: number, fps: number) => {
   const f = frame % fps
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}:${String(f).padStart(2, '0')}`
 }
+
+/** Cadena de grupos que contienen al elemento, del más externo al más interno. */
+export function ancestors(el: El, all: El[]): El[] {
+  const out: El[] = []
+  let p = el.parent ? all.find(e => e.id === el.parent) : undefined
+  while (p) { out.unshift(p); p = p.parent ? all.find(e => e.id === p!.parent) : undefined }
+  return out
+}
+
+/** Pasa un punto del lienzo al espacio interno del grupo que contiene al elemento. */
+export function toLocal(el: El, all: El[], frame: number, x: number, y: number): [number, number] {
+  for (const g of ancestors(el, all)) {
+    const p = propsAt(g, frame)
+    let dx = x - p.x, dy = y - p.y
+    const r = (-p.rotation * Math.PI) / 180
+    ;[dx, dy] = [dx * Math.cos(r) - dy * Math.sin(r), dx * Math.sin(r) + dy * Math.cos(r)]
+    x = dx / (p.w / (g.ow || p.w)); y = dy / (p.h / (g.oh || p.h))
+  }
+  return [x, y]
+}
+
+/** Transformación SVG de los grupos que contienen al elemento (para dibujar su recuadro de selección). */
+export function ancestorTransform(el: El, all: El[], frame: number): string {
+  return ancestors(el, all).map(g => {
+    const p = propsAt(g, frame)
+    return `translate(${p.x} ${p.y}) rotate(${p.rotation}) scale(${p.w / (g.ow || p.w)} ${p.h / (g.oh || p.h)})`
+  }).join(' ')
+}
+
+/** El elemento con todos sus descendientes (en el orden de capas). */
+export function subtree(id: string, all: El[]): El[] {
+  const ids = new Set([id])
+  let grew = true
+  while (grew) { grew = false; for (const e of all) if (e.parent && ids.has(e.parent) && !ids.has(e.id)) { ids.add(e.id); grew = true } }
+  return all.filter(e => ids.has(e.id))
+}
+
+/** Copia un elemento con sus descendientes, con id nuevos. */
+export function cloneTree(id: string, all: El[]): El[] {
+  const tree = subtree(id, all)
+  const map = new Map(tree.map(e => [e.id, uid()]))
+  return tree.map(e => ({ ...structuredClone(e), id: map.get(e.id)!, parent: e.parent && map.has(e.parent) ? map.get(e.parent) : e.parent }))
+}
+
+export const depth = (el: El, all: El[]) => ancestors(el, all).length

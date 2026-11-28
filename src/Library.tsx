@@ -18,24 +18,26 @@ const thumb = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURICo
 
 /** Miniatura de elementos propios: se dibujan en su estado inicial y se encuadran. */
 function mineThumb(els: El[]) {
+  const ids = new Set(els.map(e => e.id))
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-  for (const e of els) {
+  for (const e of els.filter(x => !x.parent || !ids.has(x.parent))) {
     const r = Math.hypot(e.base.w, e.base.h) / 2
     x0 = Math.min(x0, e.base.x - r); y0 = Math.min(y0, e.base.y - r)
     x1 = Math.max(x1, e.base.x + r); y1 = Math.max(y1, e.base.y + r)
   }
-  const body = els.map(e => elementSVG({ ...e, inFrame: 0, outFrame: 1, visible: true }, e.inFrame)).join('')
+  const shown = els.map(e => ({ ...e, inFrame: 0, outFrame: 1e9, visible: true, parent: e.parent && ids.has(e.parent) ? e.parent : undefined }))
+  const body = shown.filter(e => !e.parent).map(e => elementSVG(e, els[0]?.inFrame ?? 0, shown)).join('')
   return thumb(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}">${body}</svg>`)
 }
 
 interface Props {
   onAdd: (f: Figura, split: boolean) => void
   onAddMine: (els: El[]) => void
-  selectedEl: El | null
+  selectedTree: El[]
   say: (m: string) => void
 }
 
-export default function Library({ onAdd, onAddMine, selectedEl, say }: Props) {
+export default function Library({ onAdd, onAddMine, selectedTree, say }: Props) {
   const [figs, setFigs] = useState<Figura[] | null>(null)
   const [q, setQ] = useState('')
   const [split, setSplit] = useState(false)
@@ -58,10 +60,11 @@ export default function Library({ onAdd, onAddMine, selectedEl, say }: Props) {
   }, [figs, q])
 
   const addMine = () => {
-    if (!selectedEl) return
-    const nombre = prompt('Nombre para guardarla en Mis figuras:', selectedEl.name)
+    if (!selectedTree.length) return
+    const ids = new Set(selectedTree.map(e => e.id))
+    const nombre = prompt('Nombre para guardarla en Mis figuras:', selectedTree.find(e => !e.parent || !ids.has(e.parent))?.name)
     if (!nombre) return
-    const list = [{ id: Math.random().toString(36).slice(2), nombre, els: [structuredClone(selectedEl)] }, ...mine]
+    const list = [{ id: Math.random().toString(36).slice(2), nombre, els: structuredClone(selectedTree) }, ...mine]
     setMine(list); saveMine(list)
     say('Guardada en Mis figuras')
   }
@@ -90,7 +93,7 @@ export default function Library({ onAdd, onAddMine, selectedEl, say }: Props) {
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
           <span className="panel-title">Mis figuras</span>
-          <button className="btn text-xs" disabled={!selectedEl} onClick={addMine} title="Guarda la capa seleccionada (con su animación) para reutilizarla en otros proyectos">+ Guardar selección</button>
+          <button className="btn text-xs" disabled={!selectedTree.length} onClick={addMine} title="Guarda la capa seleccionada (con su animación) para reutilizarla en otros proyectos">+ Guardar selección</button>
         </div>
         {mine.length ? (
           <div className="grid grid-cols-3 gap-2">

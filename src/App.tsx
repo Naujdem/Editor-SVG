@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { uid } from './anim'
-import { deleteKeys, mapEl, toggleKey } from './edit'
+import { cloneTree, subtree } from './anim'
+import { deleteKeys, groupEls, mapEl, removeTree, toggleKey, ungroup } from './edit'
 import { exportFramePng, exportMp4, exportPngSequence } from './exporter'
 import { AI_PROMPT, extractSvg, importSvg } from './importSvg'
 import Library, { MIME, type Figura } from './Library'
@@ -50,7 +50,8 @@ export default function App() {
   const future = useRef<Project[]>([])
   const [, force] = useState(0)
   const [frame, setFrameRaw] = useState(0)
-  const [selected, setSelectedRaw] = useState<string | null>(null)
+  const [selection, setSelectionRaw] = useState<string[]>([])
+  const selected = selection[selection.length - 1] ?? null
   const [selKey, setSelKey] = useState<SelKey | null>(null)
   const [tool, setTool] = useState<Tool>('select')
   const [autoKey, setAutoKey] = useState(true)
@@ -66,7 +67,7 @@ export default function App() {
   const [panel, setPanel] = useState<'props' | 'lib'>('props')
   const figCache = useRef<Figura[] | null>(null)
   const audioEl = useRef<HTMLAudioElement | null>(null)
-  const clip = useRef<El | null>(null)
+  const clip = useRef<El[] | null>(null)
   const projRef = useRef(project)
   projRef.current = project
 
@@ -84,7 +85,39 @@ export default function App() {
   const undo = () => { const prev = past.current.pop(); if (prev && project) { future.current.push(project); live(prev); force(x => x + 1) } }
   const redo = () => { const nx = future.current.pop(); if (nx && project) { past.current.push(project); live(nx); force(x => x + 1) } }
 
-  const setSelected = (id: string | null) => { setSelectedRaw(id); if (!id || selKey?.id !== id) setSelKey(null) }
+  const setSelection = (ids: string[]) => { setSelectionRaw(ids); const last = ids[ids.length - 1]; if (!last || selKey?.id !== last) setSelKey(null) }
+  const setSelected = (id: string | null) => setSelection(id ? [id] : [])
+  const toggleSelect = (id: string) => setSelection(selection.includes(id) ? selection.filter(i => i !== id) : [...selection, id])
+
+  /** Duplica las capas indicadas (con lo que contengan) y deja seleccionadas las copias. */
+  const duplicate = (p: Project, ids: string[], dx = 20) => {
+    let els = [...p.elements]
+    const news: string[] = []
+    for (const id of ids) {
+      const copy = cloneTree(id, p.elements)
+      copy[0].name += ' copia'
+      const root = copy.find(c => c.parent === p.elements.find(e => e.id === id)?.parent)!
+      root.base.x += dx; root.base.y += dx
+      const lastIdx = els.indexOf(subtree(id, els).slice(-1)[0])
+      els = [...els.slice(0, lastIdx + 1), ...copy, ...els.slice(lastIdx + 1)]
+      news.push(root.id)
+    }
+    commit({ ...p, elements: els }); setSelection(news)
+  }
+  const doGroup = () => {
+    const p = projRef.current
+    if (!p || !selection.length) return
+    const r = groupEls(p, selection, frameRef.current)
+    if (r) { commit(r.project); setSelected(r.groupId); say('Grupo creado. Doble clic sobre él para entrar a sus partes.') }
+  }
+  const doUngroup = () => {
+    const p = projRef.current
+    const g = p?.elements.find(e => e.id === selected)
+    if (!p || !g || g.type !== 'group') return
+    const kids = p.elements.filter(e => e.parent === g.id).map(e => e.id)
+    if (Object.keys(g.tracks).length) say('El grupo tenía animación: las partes quedan como se ven en este cuadro.')
+    commit(ungroup(p, g.id, frameRef.current)); setSelection(kids)
+  }
 
   // Guardado automático
   useEffect(() => {
@@ -180,16 +213,21 @@ export default function App() {
   const addFigura = (f: Figura, split: boolean, at?: [number, number]) =>
     doImport(f.svg, split, f.nombre, f.grupo === 'Laboratorio' ? 0.3 : 0.6, at)
 
-  const addMine = (src: El[]) => {
-    if (!project) return
-    const els = src.map(e => {
-      const c: El = { ...structuredClone(e), id: uid() }
-      c.inFrame = Math.min(c.inFrame, project.frames - 1)
-      c.outFrame = Math.min(Math.max(c.outFrame, c.inFrame), project.frames - 1)
-      return c
-    })
-    commit({ ...project, elements: [...project.elements, ...els] })
-    setSelected(els[els.length - 1].id)
+  /** Agrega capas guardadas o copiadas (con sus grupos), con id nuevos. */
+  const addMine = (src: El[], dx = 0) => {
+    const p = projRef.current
+    if (!p) return
+    const ids = new Set(src.map(e => e.id))
+    const roots = src.filter(e => !e.parent || !ids.has(e.parent))
+    const all = roots.flatMap(r => cloneTree(r.id, src))
+    const newRoots = all.filter(e => !e.parent || !all.some(o => o.id === e.parent))
+    for (const e of all) {
+      e.inFrame = Math.min(e.inFrame, p.frames - 1)
+      e.outFrame = Math.min(Math.max(e.outFrame, e.inFrame), p.frames - 1)
+      if (newRoots.includes(e)) { e.parent = undefined; e.base.x += dx; e.base.y += dx }
+    }
+    commit({ ...p, elements: [...p.elements, ...all] })
+    setSelection(newRoots.map(r => r.id))
   }
 
   const dropAt = (e: React.DragEvent): [number, number] | undefined => {
@@ -244,19 +282,20 @@ export default function App() {
       else if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }
       else if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); redo() }
       else if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); saveFile() }
-      else if (ctrl && e.key.toLowerCase() === 'd' && sel) {
-        e.preventDefault()
-        const c: El = { ...structuredClone(sel), id: uid(), name: sel.name + ' copia' }
-        c.base.x += 20; c.base.y += 20
-        commit({ ...p, elements: [...p.elements, c] }); setSelected(c.id)
-      }
-      else if (ctrl && e.key.toLowerCase() === 'c' && sel) clip.current = structuredClone(sel)
+      else if (ctrl && e.key.toLowerCase() === 'd' && sel) { e.preventDefault(); duplicate(p, selection) }
+      else if (ctrl && e.key.toLowerCase() === 'g') { e.preventDefault(); if (e.shiftKey) doUngroup(); else doGroup() }
+      else if (ctrl && e.key.toLowerCase() === 'a') { e.preventDefault(); const parent = sel?.parent; setSelection(p.elements.filter(x => x.parent === parent && !x.locked).map(x => x.id)) }
+      else if (ctrl && e.key.toLowerCase() === 'c' && sel) clip.current = selection.flatMap(id => subtree(id, p.elements)).filter((x, i, a) => a.findIndex(y => y.id === x.id) === i).map(x => structuredClone(x))
       else if ((e.key === 'Delete' || e.key === 'Backspace') && selKey && sel && selKey.id === sel.id) {
         commit(mapEl(p, sel.id, x => deleteKeys(x, selKey.frame, selKey.prop))); setSelKey(null)
       }
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { commit({ ...p, elements: p.elements.filter(x => x.id !== sel.id) }); setSelected(null) }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { commit(removeTree(p, selection)); setSelected(null) }
       else if (e.key === 'Escape') { setSelected(null); setTool('select') }
-      else if (!ctrl && e.key.toLowerCase() === 'k' && sel) commit(toggleKey(p, sel.id, ['x', 'y', 'w', 'h', 'rotation', 'opacity'], frameRef.current))
+      else if (!ctrl && e.key.toLowerCase() === 'k' && sel) {
+        let np = p
+        for (const id of selection) np = toggleKey(np, id, ['x', 'y', 'w', 'h', 'rotation', 'opacity'], frameRef.current)
+        commit(np)
+      }
       else if (!ctrl && !e.altKey) {
         const map: Record<string, Tool> = { v: 'select', r: 'rect', e: 'ellipse', p: 'pen', t: 'text', l: 'line', a: 'arrow' }
         const tl = map[e.key.toLowerCase()]
@@ -272,11 +311,7 @@ export default function App() {
       if (extractSvg(text)) { e.preventDefault(); doImport(text, true); return }
       const file = Array.from(e.clipboardData?.files ?? []).find(f => f.type === 'image/svg+xml')
       if (file) { e.preventDefault(); file.text().then(s => doImport(s, true)); return }
-      if (clip.current) {
-        const c: El = { ...structuredClone(clip.current), id: uid(), name: clip.current.name + ' copia' }
-        c.base.x += 20; c.base.y += 20
-        commit({ ...p, elements: [...p.elements, c] }); setSelected(c.id)
-      }
+      if (clip.current?.length) addMine(clip.current, 20)
     }
     window.addEventListener('keydown', onKey)
     window.addEventListener('paste', onPaste)
@@ -347,7 +382,7 @@ export default function App() {
         </div>
 
         <Stage
-          project={project} frame={frame} selected={selected} tool={tool} autoKey={autoKey} onion={onion} style={style}
+          project={project} frame={frame} selected={selected} selection={selection} setSelection={setSelection} tool={tool} autoKey={autoKey} onion={onion} style={style}
           setSelected={setSelected} setTool={setTool} checkpoint={checkpoint} live={live}
         />
 
@@ -359,9 +394,10 @@ export default function App() {
             ))}
           </div>
           <div className="flex-1 overflow-y-auto">
-          {panel === 'lib' ? <Library onAdd={(f, sp) => addFigura(f, sp)} onAddMine={addMine} selectedEl={sel ?? null} say={say} /> : <Properties
-            key={sel?.id ?? 'proyecto'}
+          {panel === 'lib' ? <Library onAdd={(f, sp) => addFigura(f, sp)} onAddMine={els => addMine(els)} selectedTree={selection.flatMap(id => subtree(id, project.elements))} say={say} /> : <Properties
+            key={selection.length > 1 ? 'varias' : sel?.id ?? 'proyecto'}
             project={project} frame={frame} selected={selected} setSelected={setSelected} selKey={selKey}
+            selection={selection} onGroup={doGroup} onUngroup={doUngroup} onDuplicate={() => duplicate(project, selection)}
             autoKey={autoKey} commit={commit} checkpoint={checkpoint} live={live} style={style} setStyle={setStyle}
           />}
           </div>
@@ -369,7 +405,7 @@ export default function App() {
       </div>
 
       <Timeline
-        project={project} frame={frame} setFrame={setFrame} selected={selected} setSelected={setSelected}
+        project={project} frame={frame} setFrame={setFrame} selected={selected} setSelected={setSelected} selection={selection} toggleSelect={toggleSelect}
         selKey={selKey} setSelKey={setSelKey} checkpoint={checkpoint} live={live} peaks={peaks}
         playing={playing} togglePlay={togglePlay} loop={loop} setLoop={setLoop}
         autoKey={autoKey} setAutoKey={setAutoKey} onion={onion} setOnion={setOnion}
@@ -378,7 +414,7 @@ export default function App() {
 
       {dialog === 'new' && <NewDialog onCancel={() => setDialog(null)} onCreate={p => {
         past.current = []; future.current = []
-        live(p); setFrameRaw(0); setSelected(null); setDialog(null)
+        live(p); setFrameRaw(0); setSelection([]); setDialog(null)
         putAudio(null).catch(() => {}); setAudioBlob(null)
       }} />}
       {dialog === 'svg' && <SvgDialog onCancel={() => setDialog(null)} onImport={(t, split) => { if (doImport(t, split)) setDialog(null) }} />}

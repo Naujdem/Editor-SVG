@@ -10,6 +10,7 @@ Editor de animaciones en SVG para hacer las animaciones de los videos de NaujCie
 - **Importar SVG** (archivo, pegar código o Ctrl+V sobre el editor), con opción de **separar cada grupo en su propia capa**. Incluye una instrucción lista para pedirle el dibujo a una IA.
 - **Línea de tiempo por cuadros**: fotogramas clave (rombos) por elemento y por propiedad, arrastrables; curvas lineal, acelera, frena, suave y salto; cuadro de entrada y salida de cada capa.
 - Propiedades animables: posición, tamaño, rotación, opacidad, colores de relleno y borde, grosor y **«dibujado»** (el contorno se va trazando).
+- **Varias capas y grupos**: selección con Shift+clic o recuadro; grupos que se animan encima de la animación de cada parte (doble clic para entrar).
 - **Clave automática**: mover o cambiar algo fuera del cuadro inicial crea la clave sola.
 - **Papel cebolla**, bucle, reproducción en tiempo real.
 - **Una pista de audio** con forma de onda por cuadro, arrastrable para cuadrarla, y audio al pasar cuadro a cuadro.

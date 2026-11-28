@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { allKeyFrames, fmtTime } from './anim'
+import { allKeyFrames, ancestors, fmtTime } from './anim'
 import { mapEl, moveKeys } from './edit'
 import type { AnimProp, Project } from './types'
 import { PROP_LABEL } from './types'
@@ -12,6 +12,8 @@ interface Props {
   setFrame: (f: number) => void
   selected: string | null
   setSelected: (id: string | null) => void
+  selection: string[]
+  toggleSelect: (id: string) => void
   selKey: SelKey | null
   setSelKey: (k: SelKey | null) => void
   checkpoint: () => void
@@ -38,9 +40,10 @@ type TDrag =
   | { kind: 'audio'; start: number; offset0: number; started: boolean }
 
 export default function Timeline(props: Props) {
-  const { project, frame, setFrame, selected, setSelected, selKey, setSelKey, checkpoint, live, peaks } = props
+  const { project, frame, setFrame, selected, setSelected, selection, toggleSelect, selKey, setSelKey, checkpoint, live, peaks } = props
   const [ppf, setPpf] = useState(10)
   const [open, setOpen] = useState<Record<string, boolean>>({})
+  const [folded, setFolded] = useState<Record<string, boolean>>({})
   const trackRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const drag = useRef<TDrag | null>(null)
@@ -137,7 +140,7 @@ export default function Timeline(props: Props) {
     )
   }
 
-  const els = [...project.elements].reverse()
+  const els = [...project.elements].reverse().filter(e => !ancestors(e, project.elements).some(a => folded[a.id]))
   const btn = (on: boolean) => `px-2 py-0.5 rounded text-xs ${on ? 'bg-sky-700 text-white' : 'bg-neutral-700 hover:bg-neutral-600'}`
 
   return (
@@ -198,7 +201,9 @@ export default function Timeline(props: Props) {
 
           {/* Capas */}
           {els.map(el => {
-            const isSel = el.id === selected
+            const isSel = selection.includes(el.id)
+            const dep = ancestors(el, project.elements).length
+            const isGroup = el.type === 'group'
             const keys = allKeyFrames(el)
             const props = Object.keys(el.tracks) as AnimProp[]
             return (
@@ -207,12 +212,14 @@ export default function Timeline(props: Props) {
                   <div
                     className={`sticky left-0 z-20 border-r border-neutral-700 px-1 flex items-center gap-1 text-xs cursor-pointer ${isSel ? 'bg-sky-900' : 'bg-neutral-900 hover:bg-neutral-800'}`}
                     style={{ width: NAME_W, minWidth: NAME_W }}
-                    onClick={() => setSelected(el.id)}
+                    onClick={e => (e.shiftKey || e.ctrlKey ? toggleSelect(el.id) : setSelected(el.id))}
                   >
+                    <span style={{ width: dep * 12 }} className="shrink-0" />
                     <button className={`w-4 text-neutral-400 ${props.length ? '' : 'invisible'}`} onClick={e => { e.stopPropagation(); setOpen({ ...open, [el.id]: !open[el.id] }) }}>{open[el.id] ? '▾' : '▸'}</button>
                     <button className={`w-5 ${el.visible ? '' : 'opacity-30'}`} title="Mostrar / ocultar" onClick={e => { e.stopPropagation(); checkpoint(); live(mapEl(project, el.id, x => ({ ...x, visible: !x.visible }))) }}>👁</button>
                     <button className={`w-5 ${el.locked ? '' : 'opacity-30'}`} title="Bloquear" onClick={e => { e.stopPropagation(); checkpoint(); live(mapEl(project, el.id, x => ({ ...x, locked: !x.locked }))) }}>🔒</button>
-                    <span className="truncate">{el.name}</span>
+                    {isGroup && <button className="w-4 text-amber-300" title="Mostrar / ocultar sus partes" onClick={e => { e.stopPropagation(); setFolded({ ...folded, [el.id]: !folded[el.id] }) }}>{folded[el.id] ? '📁' : '📂'}</button>}
+                    <span className={`truncate ${isGroup ? 'text-amber-200' : ''} ${el.id === selected ? 'font-semibold' : ''}`}>{el.name}</span>
                   </div>
                   <div className="relative" style={{ width }} onPointerDown={e => { setSelected(el.id); setFrame(frameAt(e.clientX)); startDrag(e, { kind: 'scrub' }) }}>
                     <div className={`absolute top-1 bottom-1 rounded-sm ${isSel ? 'bg-sky-800/70' : 'bg-neutral-700/60'}`} style={{ left: el.inFrame * ppf, width: (el.outFrame - el.inFrame + 1) * ppf }}>

@@ -1,4 +1,4 @@
-export type ElType = 'rect' | 'ellipse' | 'polygon' | 'line' | 'path' | 'text' | 'svg'
+export type ElType = 'rect' | 'ellipse' | 'polygon' | 'line' | 'path' | 'text' | 'svg' | 'group'
 
 export type Ease = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'hold'
 
@@ -55,6 +55,8 @@ export interface El {
   star?: boolean
   arrow?: boolean
   noFill?: boolean
+  /** Grupo al que pertenece: su posición y animación son relativas al centro del grupo. */
+  parent?: string
 }
 
 export interface AudioClip {

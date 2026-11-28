@@ -1,6 +1,6 @@
 import { createContext, useContext, useState } from 'react'
-import { propsAt, uid } from './anim'
-import { applyProps, changeFps, mapEl, toggleKey } from './edit'
+import { propsAt, subtree } from './anim'
+import { applyProps, changeFps, mapEl, removeTree, toggleKey } from './edit'
 import type { SelKey } from './Timeline'
 import type { AnimProp, Ease, El, Project } from './types'
 
@@ -10,6 +10,10 @@ interface Props {
   selected: string | null
   setSelected: (id: string | null) => void
   selKey: SelKey | null
+  selection: string[]
+  onGroup: () => void
+  onUngroup: () => void
+  onDuplicate: () => void
   autoKey: boolean
   commit: (p: Project) => void
   checkpoint: () => void
@@ -81,6 +85,24 @@ export default function Properties(p: Props) {
   const { project, frame, selected, selKey, autoKey, commit } = p
   const el = project.elements.find(e => e.id === selected)
 
+  if (p.selection.length > 1) {
+    const els = project.elements.filter(e => p.selection.includes(e.id))
+    const sameParent = els.every(e => e.parent === els[0].parent)
+    return (
+      <div className="p-3 space-y-3">
+        <div className="font-semibold">{p.selection.length} capas seleccionadas</div>
+        <button className="btn btn-primary w-full" disabled={!sameParent} onClick={p.onGroup}>Agrupar (Ctrl+G)</button>
+        {!sameParent && <p className="text-[11px] text-amber-300">Solo se pueden agrupar capas que estén al mismo nivel (todas sueltas o todas dentro del mismo grupo).</p>}
+        <div className="flex gap-1">
+          <button className="btn text-xs flex-1" onClick={p.onDuplicate}>Duplicar</button>
+          <button className="btn text-xs flex-1 bg-red-900 hover:bg-red-800" onClick={() => { commit(removeTree(project, p.selection)); p.setSelected(null) }}>Borrar</button>
+        </div>
+        <p className="text-[11px] text-neutral-500">Arrastre cualquiera para mover todas. <b>K</b> pone una clave a todas en este cuadro. <b>Shift+clic</b> agrega o quita capas de la selección.</p>
+        <ul className="text-xs text-neutral-400 space-y-0.5">{els.map(e => <li key={e.id} className="truncate">· {e.name}</li>)}</ul>
+      </div>
+    )
+  }
+
   if (!el) return <ProjectPanel {...p} />
 
   const cur = propsAt(el, frame)
@@ -106,16 +128,22 @@ export default function Properties(p: Props) {
     })
   }
 
-  const idx = project.elements.indexOf(el)
+  // Orden de capas entre hermanas (mismo grupo); cada una se mueve con todo lo que contiene
+  const sibs = project.elements.filter(e => e.parent === el.parent)
+  const si = sibs.indexOf(el)
   const reorder = (to: number) => {
-    const els = [...project.elements]
-    els.splice(idx, 1)
-    els.splice(Math.max(0, Math.min(els.length, to)), 0, el)
-    commit({ ...project, elements: els })
+    to = Math.max(0, Math.min(sibs.length - 1, to))
+    if (to === si) return
+    const block = subtree(el.id, project.elements)
+    const ids = new Set(block.map(b => b.id))
+    const rest = project.elements.filter(e => !ids.has(e.id))
+    const target = subtree(sibs[to].id, project.elements)
+    const at = to > si ? rest.indexOf(target[target.length - 1]) + 1 : rest.indexOf(target[0])
+    commit({ ...project, elements: [...rest.slice(0, at), ...block, ...rest.slice(at)] })
   }
 
-  const hasFill = !['line'].includes(el.type) && el.type !== 'svg'
-  const hasStroke = el.type !== 'svg'
+  const hasFill = !['line', 'svg', 'group'].includes(el.type)
+  const hasStroke = !['svg', 'group'].includes(el.type)
 
   return (
     <KeyCtx.Provider value={{ el, frame, toggle: ks => commit(toggleKey(project, el.id, ks, frame)) }}>
@@ -124,12 +152,14 @@ export default function Properties(p: Props) {
         <input className="flex-1 font-semibold" value={el.name} onChange={e => p.live(mapEl(project, el.id, x => ({ ...x, name: e.target.value })))} onFocus={p.checkpoint} />
       </div>
       <div className="flex gap-1 flex-wrap">
-        <button className="btn text-xs" onClick={() => reorder(project.elements.length)} title="Traer al frente">⤒</button>
-        <button className="btn text-xs" onClick={() => reorder(idx + 1)} title="Subir una capa">↑</button>
-        <button className="btn text-xs" onClick={() => reorder(idx - 1)} title="Bajar una capa">↓</button>
+        <button className="btn text-xs" onClick={() => reorder(sibs.length - 1)} title="Traer al frente">⤒</button>
+        <button className="btn text-xs" onClick={() => reorder(si + 1)} title="Subir una capa">↑</button>
+        <button className="btn text-xs" onClick={() => reorder(si - 1)} title="Bajar una capa">↓</button>
         <button className="btn text-xs" onClick={() => reorder(0)} title="Enviar al fondo">⤓</button>
-        <button className="btn text-xs" onClick={() => { const c: El = { ...structuredClone(el), id: uid(), name: el.name + ' copia' }; c.base.x += 20; c.base.y += 20; commit({ ...project, elements: [...project.elements, c] }); p.setSelected(c.id) }} title="Duplicar (Ctrl+D)">Duplicar</button>
-        <button className="btn text-xs bg-red-900 hover:bg-red-800" onClick={() => { commit({ ...project, elements: project.elements.filter(x => x.id !== el.id) }); p.setSelected(null) }} title="Borrar (Supr)">Borrar</button>
+        <button className="btn text-xs" onClick={p.onDuplicate} title="Duplicar (Ctrl+D)">Duplicar</button>
+        <button className="btn text-xs bg-red-900 hover:bg-red-800" onClick={() => { commit(removeTree(project, [el.id])); p.setSelected(null) }} title="Borrar (Supr)">Borrar</button>
+        {el.type === 'group' && <button className="btn text-xs" onClick={p.onUngroup} title="Ctrl+Shift+G">Desagrupar</button>}
+        {el.parent && <button className="btn text-xs" onClick={() => p.setSelected(el.parent!)} title="Seleccionar el grupo que la contiene">↖ Grupo</button>}
       </div>
 
       {keyEl && keyEase && (
@@ -143,6 +173,8 @@ export default function Properties(p: Props) {
         </div>
       )}
 
+      {el.type === 'group' && <p className="text-[11px] text-amber-200/80">Grupo de {project.elements.filter(x => x.parent === el.id).length} capas. Lo que anime aquí mueve todo el conjunto; cada parte conserva su propia animación. Doble clic en el lienzo para entrar a sus partes.</p>}
+      {el.parent && <p className="text-[11px] text-neutral-500">Está dentro de un grupo: su posición se mide desde el centro del grupo.</p>}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
           <span className="panel-title">Transformar</span>
@@ -283,6 +315,8 @@ function ProjectPanel(p: Props) {
         <div><b>Espacio</b> reproducir · <b>← →</b> cuadro a cuadro (<b>Shift</b> ×10)</div>
         <div><b>K</b> clave · <b>Supr</b> borrar · <b>Ctrl+D</b> duplicar</div>
         <div><b>Ctrl+Z / Ctrl+Y</b> deshacer / rehacer</div>
+        <div><b>Shift+clic</b> o arrastrar en vacío: varias capas · <b>Ctrl+A</b> todas</div>
+        <div><b>Ctrl+G</b> agrupar · <b>Ctrl+Shift+G</b> desagrupar · <b>doble clic</b> entrar al grupo · <b>Alt+clic</b> la parte de adentro</div>
         <div><b>Ctrl+C / Ctrl+V</b> copiar / pegar (también pega SVG copiado de una IA)</div>
         <div><b>V</b> seleccionar · <b>R</b> rectángulo · <b>E</b> elipse · <b>P</b> lápiz · <b>T</b> texto · <b>L</b> línea · <b>A</b> flecha</div>
         <div><b>Ctrl + rueda</b> zoom del lienzo · <b>Shift</b> al arrastrar: proporción / eje</div>

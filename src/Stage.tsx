@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { elementSVG, newElement, propsAt } from './anim'
+import { ancestorTransform, ancestors, elementSVG, newElement, propsAt, toLocal } from './anim'
 import { applyProps, mapEl } from './edit'
 import type { El, Project } from './types'
 
@@ -9,6 +9,8 @@ interface Props {
   project: Project
   frame: number
   selected: string | null
+  selection: string[]
+  setSelection: (ids: string[]) => void
   tool: Tool
   autoKey: boolean
   onion: boolean
@@ -20,7 +22,8 @@ interface Props {
 }
 
 type Drag =
-  | { kind: 'move'; id: string; dx: number; dy: number; started?: boolean }
+  | { kind: 'move'; items: { id: string; dx: number; dy: number }[]; started?: boolean }
+  | { kind: 'band'; x0: number; y0: number; add: string[] }
   | { kind: 'resize'; id: string; started?: boolean }
   | { kind: 'rotate'; id: string; started?: boolean }
   | { kind: 'create'; id: string; x0: number; y0: number }
@@ -49,9 +52,11 @@ function thin(pts: [number, number][], minDist: number) {
 }
 
 export default function Stage(props: Props) {
-  const { project, frame, selected, tool, autoKey, onion, style, setSelected, setTool, checkpoint, live } = props
+  const { project, frame, selected, selection, setSelection, tool, autoKey, onion, style, setSelected, setTool, checkpoint, live } = props
+  const [band, setBand] = useState<[number, number, number, number] | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const drag = useRef<Drag | null>(null)
+  const lastDown = useRef<{ id: string; t: number } | null>(null)
   const projRef = useRef(project)
   projRef.current = project
   const [penPreview, setPenPreview] = useState<string | null>(null)
@@ -70,17 +75,18 @@ export default function Stage(props: Props) {
   const scale = zoom === 'fit' ? fit : zoom
   const ui = 1 / scale // tamaño de los controles independiente del zoom
 
+  const roots = project.elements.filter(e => !e.parent)
   const scene = useMemo(() => {
     let s = ''
     if (onion) {
       for (const [f, color] of [[frame - 2, '#f43f5e'], [frame - 1, '#f43f5e'], [frame + 1, '#22c55e'], [frame + 2, '#22c55e']] as const) {
         if (f < 0 || f >= project.frames) continue
         const o = Math.abs(f - frame) === 1 ? 0.25 : 0.12
-        s += `<g opacity="${o}" pointer-events="none" data-tint="${color}">${project.elements.map(e => elementSVG(e, f)).join('')}</g>`
+        s += `<g opacity="${o}" pointer-events="none" data-tint="${color}">${roots.map(e => elementSVG(e, f, project.elements)).join('')}</g>`
       }
     }
-    return s + project.elements.map(e => elementSVG(e, frame)).join('')
-  }, [project.elements, project.frames, frame, onion])
+    return s + roots.map(e => elementSVG(e, frame, project.elements)).join('')
+  }, [project.elements, project.frames, frame, onion]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pt = (e: React.PointerEvent | PointerEvent) => {
     const svg = svgRef.current!
@@ -107,12 +113,31 @@ export default function Stage(props: Props) {
     }
     if (tool === 'select') {
       const hit = target.closest('[data-id]')?.getAttribute('data-id') ?? null
-      const el = p.elements.find(x => x.id === hit)
-      if (!el) { setSelected(null); return }
-      setSelected(el.id)
-      if (el.locked) return
-      const cur = propsAt(el, frame)
-      drag.current = { kind: 'move', id: el.id, dx: x - cur.x, dy: y - cur.y }
+      const inner = p.elements.find(x => x.id === hit)
+      if (!inner) {
+        if (!e.shiftKey) setSelected(null)
+        drag.current = { kind: 'band', x0: x, y0: y, add: e.shiftKey ? selection : [] }
+        return
+      }
+      // Se elige el nivel: dentro del grupo en que ya se está trabajando, o el grupo de más afuera
+      const chain = [...ancestors(inner, p.elements), inner]
+      const curSel = p.elements.find(q => q.id === selected)
+      let el = e.altKey ? inner : (chain.find(c => curSel && c.parent === curSel.parent && c.parent) ?? chain[0])
+      // Doble clic (dos toques seguidos sobre lo mismo): entrar un nivel al grupo
+      const now = performance.now()
+      const dbl = lastDown.current && lastDown.current.id === inner.id && now - lastDown.current.t < 400
+      lastDown.current = { id: inner.id, t: now }
+      if (dbl && curSel) el = chain.find(c => c.parent === curSel.id) ?? el
+      let ids: string[]
+      if (e.shiftKey) ids = selection.includes(el.id) ? selection.filter(i => i !== el.id) : [...selection, el.id]
+      else ids = selection.includes(el.id) ? [...selection.filter(i => i !== el.id), el.id] : [el.id]
+      setSelection(ids)
+      const movers = p.elements.filter(q => ids.includes(q.id) && !q.locked)
+      if (!movers.length || !ids.includes(el.id)) return
+      drag.current = {
+        kind: 'move',
+        items: movers.map(m => { const [lx, ly] = toLocal(m, p.elements, frame, x, y); const c = propsAt(m, frame); return { id: m.id, dx: lx - c.x, dy: ly - c.y } }),
+      }
       return
     }
     if (tool === 'pen') {
@@ -142,24 +167,38 @@ export default function Stage(props: Props) {
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current
     if (!d) return
-    const [x, y] = pt(e)
+    let [x, y] = pt(e)
     const p = projRef.current
     if (d.kind === 'pen') {
       d.pts.push([x, y])
       setPenPreview(smoothPath(d.pts))
       return
     }
+    if (d.kind === 'band') {
+      setBand([Math.min(d.x0, x), Math.min(d.y0, y), Math.abs(x - d.x0), Math.abs(y - d.y0)])
+      return
+    }
+    if (d.kind === 'move') {
+      if (!d.started) { checkpoint(); d.started = true }
+      let np = p
+      for (const it of d.items) {
+        const el = np.elements.find(q => q.id === it.id)
+        if (!el) continue
+        const cur = propsAt(el, frame)
+        const [lx, ly] = toLocal(el, np.elements, frame, x, y)
+        let nx = lx - it.dx, ny = ly - it.dy
+        if (e.shiftKey) { if (Math.abs(nx - cur.x) > Math.abs(ny - cur.y)) ny = cur.y; else nx = cur.x }
+        np = applyProps(np, it.id, { x: Math.round(nx), y: Math.round(ny) }, frame, autoKey)
+      }
+      live(np)
+      return
+    }
     const el = p.elements.find(q => q.id === d.id)
     if (!el) return
     const cur = propsAt(el, frame)
-    if ((d.kind === 'move' || d.kind === 'rotate' || d.kind === 'resize') && !d.started) { checkpoint(); d.started = true }
-    if (d.kind === 'move') {
-      let nx = x - d.dx, ny = y - d.dy
-      if (e.shiftKey) { // mover solo en un eje
-        if (Math.abs(nx - cur.x) > Math.abs(ny - cur.y)) ny = cur.y; else nx = cur.x
-      }
-      live(applyProps(p, d.id, { x: Math.round(nx), y: Math.round(ny) }, frame, autoKey))
-    } else if (d.kind === 'rotate') {
+    if ((d.kind === 'rotate' || d.kind === 'resize') && !d.started) { checkpoint(); d.started = true }
+    ;[x, y] = d.kind === 'create' ? [x, y] : toLocal(el, p.elements, frame, x, y)
+    if (d.kind === 'rotate') {
       let a = (Math.atan2(y - cur.y, x - cur.x) * 180) / Math.PI + 90
       if (e.shiftKey) a = Math.round(a / 15) * 15
       // continuidad: no saltar de 179 a -179
@@ -201,6 +240,19 @@ export default function Stage(props: Props) {
     drag.current = null
     const p = projRef.current
     if (!d) return
+    if (d.kind === 'band') {
+      setBand(null)
+      if (band && (band[2] > 3 || band[3] > 3)) {
+        const [bx, by, bw, bh] = band
+        const inside = p.elements.filter(q => {
+          if (q.parent || !q.visible || frame < q.inFrame || frame > q.outFrame) return false
+          const c = propsAt(q, frame)
+          return c.x >= bx && c.x <= bx + bw && c.y >= by && c.y <= by + bh
+        }).map(q => q.id)
+        setSelection([...new Set([...d.add, ...inside])])
+      }
+      return
+    }
     if (d.kind === 'pen') {
       setPenPreview(null)
       if (d.pts.length < 2) return
@@ -261,10 +313,21 @@ export default function Stage(props: Props) {
           <rect width={project.width} height={project.height} fill={checker ? 'url(#checker)' : project.background!} />
           <g dangerouslySetInnerHTML={{ __html: scene }} />
           {penPreview && <path d={penPreview} fill="none" stroke={style.stroke === 'none' ? '#0f172a' : style.stroke} strokeWidth={Math.max(1, style.strokeWidth)} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />}
+          {band && <rect x={band[0]} y={band[1]} width={band[2]} height={band[3]} fill="#0ea5e922" stroke="#0ea5e9" strokeWidth={ui} pointerEvents="none" />}
+          {selection.filter(id => id !== selected).map(id => {
+            const o = project.elements.find(q => q.id === id)
+            if (!o || !o.visible || frame < o.inFrame || frame > o.outFrame) return null
+            const c = propsAt(o, frame)
+            return (
+              <g key={id} transform={`${ancestorTransform(o, project.elements, frame)} translate(${c.x} ${c.y}) rotate(${c.rotation})`} pointerEvents="none">
+                <rect x={-c.w / 2} y={-c.h / 2} width={c.w} height={c.h} fill="none" stroke="#0ea5e9" strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeDasharray="6 4" />
+              </g>
+            )
+          })}
           {selEl && selProps && selVisible && (
-            <g transform={`translate(${selProps.x} ${selProps.y}) rotate(${selProps.rotation})`}>
+            <g transform={`${ancestorTransform(selEl, project.elements, frame)} translate(${selProps.x} ${selProps.y}) rotate(${selProps.rotation})`}>
               <rect x={-selProps.w / 2} y={-selProps.h / 2} width={selProps.w} height={selProps.h} fill="none" stroke="#0ea5e9" strokeWidth={1.5 * ui} strokeDasharray={`${6 * ui} ${4 * ui}`} pointerEvents="none" />
-              {!selEl.locked && (
+              {!selEl.locked && selection.length <= 1 && !ancestors(selEl, project.elements).length && (
                 <>
                   <line x1={0} y1={-selProps.h / 2} x2={0} y2={-selProps.h / 2 - 28 * ui} stroke="#0ea5e9" strokeWidth={1.5 * ui} pointerEvents="none" />
                   <circle data-handle="rot" cx={0} cy={-selProps.h / 2 - 28 * ui} r={7 * ui} fill="#fff" stroke="#0ea5e9" strokeWidth={2 * ui} style={{ cursor: 'grab' }} />
