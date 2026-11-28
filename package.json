@@ -10,12 +10,14 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "flubber": "^0.4.2",
     "jszip": "^3.10.2",
     "mp4-muxer": "^5.2.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@types/flubber": "^0.4.0",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

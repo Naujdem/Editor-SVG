@@ -20,7 +20,7 @@ export function applyProps(p: Project, id: string, values: Partial<Record<AnimPr
       const t = tracks[k]
       if (t && t.length) tracks[k] = setKeyframe(t, frame, v)
       else if (autoKey && frame > e.inFrame) {
-        tracks[k] = setKeyframe(setKeyframe(undefined, e.inFrame, cur[k]), frame, v)
+        tracks[k] = setKeyframe(setKeyframe(undefined, e.inFrame, cur[k] ?? 0), frame, v)
       } else (base as Record<string, number | string>)[k] = v
     }
     return { ...e, tracks, base }
@@ -38,11 +38,11 @@ export function toggleKey(p: Project, id: string, props: AnimProp[], frame: numb
         const rest = (tracks[k] ?? []).filter(kf => kf.frame !== frame)
         if (rest.length) tracks[k] = rest
         else delete tracks[k]
-      } else tracks[k] = setKeyframe(tracks[k], frame, cur[k])
+      } else tracks[k] = setKeyframe(tracks[k], frame, cur[k] ?? 0)
     }
     // Al quitar la última clave, el valor fijo queda como estaba en ese cuadro
     const base = { ...e.base }
-    if (allHave) for (const k of props) if (!tracks[k]) (base as Record<string, number | string>)[k] = cur[k]
+    if (allHave) for (const k of props) if (!tracks[k]) (base as Record<string, number | string>)[k] = cur[k] ?? 0
     return { ...e, tracks, base }
   })
 }
@@ -69,7 +69,7 @@ export function deleteKeys(e: El, frame: number, prop: AnimProp | null): El {
     if (prop && k !== prop) continue
     const rest = tracks[k]!.filter(kf => kf.frame !== frame)
     if (rest.length) tracks[k] = rest
-    else { delete tracks[k]; (base as Record<string, number | string>)[k] = cur[k] }
+    else { delete tracks[k]; (base as Record<string, number | string>)[k] = cur[k] ?? 0 }
   }
   return { ...e, tracks, base }
 }

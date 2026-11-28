@@ -1,3 +1,4 @@
+import { interpolate } from 'flubber'
 import type { AnimProp, Base, Ease, El, Keyframe, Project } from './types'
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
@@ -40,12 +41,58 @@ export function sampleTrack(kfs: Keyframe[], frame: number): number | string {
   return last.value
 }
 
+// Transformar una forma en otra: los interpoladores se guardan porque calcularlos cuesta
+const morphCache = new Map<string, (t: number) => string>()
+function morph(a: string, b: string, t: number): string {
+  if (t <= 0) return a
+  if (t >= 1) return b
+  const key = a + '|' + b
+  let f = morphCache.get(key)
+  if (!f) {
+    try { f = interpolate(a, b, { maxSegmentLength: 6 }) } catch { f = (x: number) => (x < 0.5 ? a : b) }
+    if (morphCache.size > 200) morphCache.clear()
+    morphCache.set(key, f)
+  }
+  return f(t)
+}
+
+function sampleShape(kfs: Keyframe[], frame: number): string {
+  if (frame <= kfs[0].frame) return String(kfs[0].value)
+  const last = kfs[kfs.length - 1]
+  if (frame >= last.frame) return String(last.value)
+  for (let i = 0; i < kfs.length - 1; i++) {
+    const a = kfs[i], b = kfs[i + 1]
+    if (frame >= a.frame && frame < b.frame) return morph(String(a.value), String(b.value), easeFn[a.ease]((frame - a.frame) / (b.frame - a.frame)))
+  }
+  return String(last.value)
+}
+
+/** Recorrido curvo (Catmull-Rom) que pasa por las posiciones de las claves. */
+function curvePos(el: El, frame: number): [number, number] | null {
+  const tx = el.tracks.x, ty = el.tracks.y
+  if (!tx?.length && !ty?.length) return null
+  const frames = [...new Set([...(tx ?? []), ...(ty ?? [])].map(k => k.frame))].sort((a, b) => a - b)
+  if (frames.length < 3 || frame <= frames[0] || frame >= frames[frames.length - 1]) return null
+  const at = (f: number): [number, number] => [tx?.length ? Number(sampleTrack(tx, f)) : el.base.x, ty?.length ? Number(sampleTrack(ty, f)) : el.base.y]
+  const i = frames.findIndex((f, j) => frame >= f && frame < frames[j + 1])
+  const P = [frames[Math.max(0, i - 1)], frames[i], frames[i + 1], frames[Math.min(frames.length - 1, i + 2)]].map(at)
+  const k = (tx ?? ty)!.find(q => q.frame === frames[i]) ?? (ty ?? tx)!.find(q => q.frame === frames[i])
+  const t = easeFn[k?.ease ?? 'easeInOut']((frame - frames[i]) / (frames[i + 1] - frames[i]))
+  const cr = (p0: number, p1: number, p2: number, p3: number) =>
+    0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t)
+  return [cr(P[0][0], P[1][0], P[2][0], P[3][0]), cr(P[0][1], P[1][1], P[2][1], P[3][1])]
+}
+
 export function propsAt(el: El, frame: number): Base {
   const out = { ...el.base }
+  if (el.d !== undefined && out.d === undefined) out.d = el.d
   for (const k of Object.keys(el.tracks) as AnimProp[]) {
     const t = el.tracks[k]
-    if (t && t.length) (out as Record<string, number | string>)[k] = sampleTrack(t, frame)
+    if (!t || !t.length) continue
+    if (k === 'd') out.d = sampleShape(t, frame)
+    else (out as Record<string, number | string>)[k] = sampleTrack(t, frame)
   }
+  if (el.curve) { const c = curvePos(el, frame); if (c) { out.x = c[0]; out.y = c[1] } }
   return out
 }
 
@@ -107,7 +154,7 @@ export function elementSVG(el: El, frame: number, all: El[] = []): string {
     }
     case 'path': {
       const sx = w / (el.ow || w), sy = h / (el.oh || h)
-      body = `<g transform="scale(${sx} ${sy})"><path d="${el.d}" ${paint} vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></g>`
+      body = `<g transform="scale(${sx} ${sy})"><path d="${p.d ?? el.d}" ${paint} vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></g>`
       break
     }
     case 'text': {

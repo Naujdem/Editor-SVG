@@ -1,6 +1,7 @@
 import { createContext, useContext, useState } from 'react'
 import { propsAt, subtree } from './anim'
 import { applyProps, changeFps, mapEl, removeTree, toggleKey } from './edit'
+import { MORPHABLE, morphInto } from './morph'
 import type { SelKey } from './Timeline'
 import type { AnimProp, Ease, El, Project } from './types'
 
@@ -93,6 +94,7 @@ export default function Properties(p: Props) {
         <div className="font-semibold">{p.selection.length} capas seleccionadas</div>
         <button className="btn btn-primary w-full" disabled={!sameParent} onClick={p.onGroup}>Agrupar (Ctrl+G)</button>
         {!sameParent && <p className="text-[11px] text-amber-300">Solo se pueden agrupar capas que estén al mismo nivel (todas sueltas o todas dentro del mismo grupo).</p>}
+        {els.length === 2 && <MorphBox {...p} />}
         <div className="flex gap-1">
           <button className="btn text-xs flex-1" onClick={p.onDuplicate}>Duplicar</button>
           <button className="btn text-xs flex-1 bg-red-900 hover:bg-red-800" onClick={() => { commit(removeTree(project, p.selection)); p.setSelected(null) }}>Borrar</button>
@@ -187,6 +189,9 @@ export default function Properties(p: Props) {
         <Row label="Rotación" k={['rotation']}><Num value={cur.rotation} onChange={v => set({ rotation: v })} suffix="°" /></Row>
         <Row label="Opacidad" k={['opacity']}><Num value={cur.opacity * 100} min={0} max={100} onChange={v => set({ opacity: v / 100 })} suffix="%" /></Row>
         <button className="btn text-xs w-full" onClick={() => commit(toggleKey(project, el.id, ['x', 'y', 'w', 'h', 'rotation', 'opacity'], frame))} title="K">◆ Clave de todo lo de arriba (K)</button>
+        <label className="text-xs flex items-center gap-1" title="Con 3 o más claves de posición, el movimiento pasa en curva suave por ellas en lugar de ir en línea recta">
+          <input type="checkbox" checked={!!el.curve} onChange={e => setEl(x => ({ ...x, curve: e.target.checked }))} />Recorrido curvo (pasa suave por las claves)
+        </label>
       </div>
 
       {(hasFill || hasStroke) && (
@@ -322,6 +327,32 @@ function ProjectPanel(p: Props) {
         <div><b>V</b> seleccionar · <b>R</b> rectángulo · <b>E</b> elipse · <b>P</b> lápiz · <b>T</b> texto · <b>L</b> línea · <b>A</b> flecha</div>
         <div><b>Ctrl + rueda</b> zoom del lienzo · <b>Shift</b> al arrastrar: proporción / eje</div>
       </div>
+    </div>
+  )
+}
+
+/** Transformar la primera capa elegida en la segunda. */
+function MorphBox(p: Props) {
+  const { project, frame, selection, commit } = p
+  const [a, b] = selection.map(id => project.elements.find(e => e.id === id)!)
+  const [secs, setSecs] = useState(1)
+  const [swap, setSwap] = useState(false)
+  const [from, to] = swap ? [b, a] : [a, b]
+  const ok = MORPHABLE.includes(from.type) && MORPHABLE.includes(to.type) && from.parent === to.parent
+  return (
+    <div className="rounded border border-violet-700/60 bg-violet-950/30 p-2 space-y-2">
+      <div className="panel-title text-violet-300">Transformar una en otra</div>
+      <div className="text-xs">«{from.name}» → «{to.name}» <button className="ml-1 text-violet-300 hover:text-white" onClick={() => setSwap(!swap)} title="Invertir">⇄</button></div>
+      <div className="grid grid-cols-[1fr_80px] items-center gap-2">
+        <span className="text-xs text-neutral-400">Desde este cuadro ({frame}), durante</span>
+        <Num value={secs} min={0.1} step={0.5} suffix="s" onChange={setSecs} />
+      </div>
+      <button className="btn w-full bg-violet-700 hover:bg-violet-600" disabled={!ok} onClick={() => {
+        try { commit(morphInto(project, from.id, to.id, frame, Math.round(secs * project.fps))); p.setSelected(from.id) }
+        catch (e) { alert((e as Error).message) }
+      }}>Transformar</button>
+      {!ok && <p className="text-[11px] text-amber-300">Sirve con rectángulos, elipses, polígonos, líneas y trazos del lápiz que estén al mismo nivel (no textos, SVG importados ni grupos).</p>}
+      <p className="text-[11px] text-neutral-500">Cambian la forma, el lugar, el tamaño y los colores. La segunda capa queda oculta 👁 como referencia.</p>
     </div>
   )
 }

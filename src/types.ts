@@ -5,14 +5,14 @@ export type Ease = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'hold'
 /** Propiedades que se pueden animar con fotogramas clave. */
 export type AnimProp =
   | 'x' | 'y' | 'w' | 'h' | 'rotation' | 'opacity'
-  | 'fill' | 'stroke' | 'strokeWidth' | 'draw'
+  | 'fill' | 'stroke' | 'strokeWidth' | 'draw' | 'd'
 
 export const NUM_PROPS: AnimProp[] = ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'strokeWidth', 'draw']
 export const COLOR_PROPS: AnimProp[] = ['fill', 'stroke']
 
 export const PROP_LABEL: Record<AnimProp, string> = {
   x: 'Posición X', y: 'Posición Y', w: 'Ancho', h: 'Alto', rotation: 'Rotación',
-  opacity: 'Opacidad', fill: 'Relleno', stroke: 'Borde', strokeWidth: 'Grosor', draw: 'Trazo dibujado',
+  opacity: 'Opacidad', fill: 'Relleno', stroke: 'Borde', strokeWidth: 'Grosor', draw: 'Trazo dibujado', d: 'Forma',
 }
 
 export interface Keyframe {
@@ -27,6 +27,8 @@ export interface Base {
   fill: string; stroke: string; strokeWidth: number
   /** 0–1: cuánto del contorno está dibujado (efecto "se va dibujando"). */
   draw: number
+  /** Forma (trazo SVG) de las capas de tipo path; se puede animar para transformar una figura en otra. */
+  d?: string
 }
 
 export interface El {
@@ -57,6 +59,8 @@ export interface El {
   noFill?: boolean
   /** Grupo al que pertenece: su posición y animación son relativas al centro del grupo. */
   parent?: string
+  /** El recorrido pasa en curva suave por las claves de posición. */
+  curve?: boolean
 }
 
 export interface AudioClip {
