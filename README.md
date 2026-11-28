@@ -12,6 +12,7 @@ Editor de animaciones en SVG para hacer las animaciones de los videos de NaujCie
 - Propiedades animables: posición, tamaño, rotación, opacidad, colores de relleno y borde, grosor y **«dibujado»** (el contorno se va trazando).
 - **Varias capas y grupos**: selección con Shift+clic o recuadro; grupos que se animan encima de la animación de cada parte (doble clic para entrar).
 - **Clave automática**: mover o cambiar algo fuera del cuadro inicial crea la clave sola.
+- **Trayectoria** editable en el lienzo y **marcadores** (M) para cuadrar con el audio.
 - **Papel cebolla**, bucle, reproducción en tiempo real.
 - **Una pista de audio** con forma de onda por cuadro, arrastrable para cuadrarla, y audio al pasar cuadro a cuadro.
 - **Exportar**: secuencia PNG en .zip (con transparencia, ideal para DaVinci), video MP4 H.264 con audio (Chrome/Edge) y el cuadro actual en PNG.

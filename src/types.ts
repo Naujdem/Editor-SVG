@@ -75,4 +75,6 @@ export interface Project {
   background: string | null
   elements: El[]
   audio: AudioClip | null
+  /** Marcadores en la línea de tiempo (cuadros), p. ej. golpes o palabras del audio. */
+  markers?: number[]
 }

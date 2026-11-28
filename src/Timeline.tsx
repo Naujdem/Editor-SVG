@@ -171,6 +171,12 @@ export default function Timeline(props: Props) {
             <div className="sticky left-0 z-40 bg-neutral-800 border-r border-neutral-700 flex items-center px-2 text-[11px] text-neutral-400" style={{ width: NAME_W, minWidth: NAME_W }}>Capas</div>
             <div ref={trackRef} className="relative cursor-pointer" style={{ width }} onPointerDown={e => { setFrame(frameAt(e.clientX)); startDrag(e, { kind: 'scrub' }) }}>
               {ruler}
+              {(project.markers ?? []).map(m => (
+                <div key={m} className="absolute top-0 w-3 h-3 -ml-1.5 bg-yellow-400 cursor-pointer z-10" style={{ left: m * ppf + ppf / 2, clipPath: 'polygon(0 0,100% 0,100% 60%,50% 100%,0 60%)' }}
+                  title={`Marcador en el cuadro ${m} (M lo quita, doble clic para borrar)`}
+                  onPointerDown={e => { e.stopPropagation(); setFrame(m) }}
+                  onDoubleClick={() => { checkpoint(); live({ ...project, markers: (project.markers ?? []).filter(x => x !== m) }) }} />
+              ))}
               <div className="absolute top-0 bottom-0 w-px bg-red-500 pointer-events-none" style={{ left: frame * ppf + ppf / 2 }}>
                 <div className="absolute top-0 -left-[5px] w-[11px] h-3 bg-red-500" style={{ clipPath: 'polygon(0 0,100% 0,50% 100%)' }} />
               </div>
@@ -243,6 +249,7 @@ export default function Timeline(props: Props) {
           })}
           {!els.length && <div className="p-4 text-neutral-500 text-xs" style={{ marginLeft: NAME_W }}>Dibuje algo en el lienzo o importe un SVG para empezar.</div>}
 
+          {(project.markers ?? []).map(m => <div key={'m' + m} className="absolute top-6 bottom-0 w-px bg-yellow-400/40 pointer-events-none" style={{ left: NAME_W + m * ppf + ppf / 2 }} />)}
           {/* Cabeza de reproducción */}
           <div className="absolute top-0 bottom-0 w-px bg-red-500 z-[15] pointer-events-none" style={{ left: NAME_W + frame * ppf + ppf / 2 }} />
         </div>

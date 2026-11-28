@@ -313,6 +313,7 @@ function ProjectPanel(p: Props) {
       <div className="text-[11px] text-neutral-500 space-y-1 border-t border-neutral-800 pt-3">
         <div className="panel-title mb-1">Atajos</div>
         <div><b>Espacio</b> reproducir · <b>← →</b> cuadro a cuadro (<b>Shift</b> ×10)</div>
+        <div><b>M</b> marcador (también mientras suena el audio) · <b>, .</b> ir al marcador o clave anterior / siguiente</div>
         <div><b>K</b> clave · <b>Supr</b> borrar · <b>Ctrl+D</b> duplicar</div>
         <div><b>Ctrl+Z / Ctrl+Y</b> deshacer / rehacer</div>
         <div><b>Shift+clic</b> o arrastrar en vacío: varias capas · <b>Ctrl+A</b> todas</div>

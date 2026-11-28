@@ -81,6 +81,7 @@ export function changeFps(p: Project, fps: number): Project {
   return {
     ...p, fps, frames: Math.max(1, f(p.frames)),
     audio: p.audio ? { ...p.audio, offset: f(p.audio.offset) } : null,
+    markers: p.markers?.map(f),
     elements: p.elements.map(e => ({
       ...e, inFrame: f(e.inFrame), outFrame: f(e.outFrame + 1) - 1,
       tracks: Object.fromEntries(Object.entries(e.tracks).map(([k, t]) => [k, t!.map(kf => ({ ...kf, frame: f(kf.frame) }))])),

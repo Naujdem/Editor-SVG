@@ -277,6 +277,21 @@ export default function App() {
       if (e.key === ' ') { e.preventDefault(); togglePlay() }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); setFrame(Math.max(0, frameRef.current - (e.shiftKey ? 10 : 1))) }
       else if (e.key === 'ArrowRight') { e.preventDefault(); setFrame(Math.min(p.frames - 1, frameRef.current + (e.shiftKey ? 10 : 1))) }
+      else if (!ctrl && e.key.toLowerCase() === 'm') {
+        // Marcador: se puede poner mientras se reproduce, al ritmo del audio
+        const f = frameRef.current, ms = p.markers ?? []
+        commit({ ...p, markers: ms.includes(f) ? ms.filter(x => x !== f) : [...ms, f].sort((a, b) => a - b) })
+      }
+      else if (e.key === ',' || e.key === '.') {
+        // Saltar al marcador o clave anterior / siguiente
+        const stops = new Set<number>(p.markers ?? [])
+        const s = p.elements.find(x => x.id === selected)
+        if (s) Object.values(s.tracks).forEach(t => t?.forEach(k => stops.add(k.frame)))
+        const list = [...stops].sort((a, b) => a - b)
+        const f = frameRef.current
+        const to = e.key === ',' ? list.filter(x => x < f).pop() : list.find(x => x > f)
+        if (to !== undefined) setFrame(to)
+      }
       else if (e.key === 'Home') setFrame(0)
       else if (e.key === 'End') setFrame(p.frames - 1)
       else if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }

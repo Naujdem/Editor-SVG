@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ancestorTransform, ancestors, elementSVG, newElement, propsAt, toLocal } from './anim'
+import { ancestorTransform, ancestors, elementSVG, newElement, propsAt, setKeyframe, toLocal } from './anim'
 import { applyProps, mapEl } from './edit'
 import type { El, Project } from './types'
 
@@ -25,6 +25,7 @@ type Drag =
   | { kind: 'move'; items: { id: string; dx: number; dy: number }[]; started?: boolean }
   | { kind: 'band'; x0: number; y0: number; add: string[] }
   | { kind: 'resize'; id: string; started?: boolean }
+  | { kind: 'pathkey'; id: string; f: number; started?: boolean }
   | { kind: 'rotate'; id: string; started?: boolean }
   | { kind: 'create'; id: string; x0: number; y0: number }
   | { kind: 'pen'; pts: [number, number][] }
@@ -54,6 +55,7 @@ function thin(pts: [number, number][], minDist: number) {
 export default function Stage(props: Props) {
   const { project, frame, selected, selection, setSelection, tool, autoKey, onion, style, setSelected, setTool, checkpoint, live } = props
   const [band, setBand] = useState<[number, number, number, number] | null>(null)
+  const [showPath, setShowPath] = useState(true)
   const svgRef = useRef<SVGSVGElement>(null)
   const drag = useRef<Drag | null>(null)
   const lastDown = useRef<{ id: string; t: number } | null>(null)
@@ -107,6 +109,10 @@ export default function Stage(props: Props) {
     const p = projRef.current
     ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
 
+    if (handle?.startsWith('pk:') && selEl) {
+      drag.current = { kind: 'pathkey', id: selEl.id, f: Number(handle.slice(3)) }
+      return
+    }
     if (handle && selEl) {
       drag.current = { kind: handle === 'rot' ? 'rotate' : 'resize', id: selEl.id }
       return
@@ -191,6 +197,19 @@ export default function Stage(props: Props) {
         np = applyProps(np, it.id, { x: Math.round(nx), y: Math.round(ny) }, frame, autoKey)
       }
       live(np)
+      return
+    }
+    if (d.kind === 'pathkey') {
+      const el = p.elements.find(q => q.id === d.id)
+      if (!el) return
+      if (!d.started) { checkpoint(); d.started = true }
+      const [lx, ly] = toLocal(el, p.elements, frame, x, y)
+      live(mapEl(p, d.id, q => {
+        // Si solo una de las dos (x o y) estaba animada, la otra empieza con claves en los mismos cuadros
+        const other = q.tracks.x ?? q.tracks.y ?? []
+        const seed = (k: 'x' | 'y') => q.tracks[k] ?? other.map(kf => ({ ...kf, value: q.base[k] }))
+        return { ...q, tracks: { ...q.tracks, x: setKeyframe(seed('x'), d.f, Math.round(lx)), y: setKeyframe(seed('y'), d.f, Math.round(ly)) } }
+      }))
       return
     }
     const el = p.elements.find(q => q.id === d.id)
@@ -324,6 +343,22 @@ export default function Stage(props: Props) {
               </g>
             )
           })}
+          {showPath && selEl && (selEl.tracks.x?.length || selEl.tracks.y?.length) && selection.length <= 1 && (() => {
+            const pts: string[] = []
+            for (let f = selEl.inFrame; f <= selEl.outFrame; f++) { const c = propsAt(selEl, f); pts.push(`${c.x},${c.y}`) }
+            const keys = [...new Set([...(selEl.tracks.x ?? []), ...(selEl.tracks.y ?? [])].map(k => k.frame))].filter(f => f >= selEl.inFrame && f <= selEl.outFrame)
+            const step = Math.max(1, Math.round(project.fps / 6))
+            return (
+              <g transform={ancestorTransform(selEl, project.elements, frame)}>
+                <polyline points={pts.join(' ')} fill="none" stroke="#f59e0b" strokeWidth={2 * ui} strokeDasharray={`${6 * ui} ${5 * ui}`} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+                {pts.map((pp, i) => i % step === 0 && <circle key={'t' + i} cx={pp.split(',')[0]} cy={pp.split(',')[1]} r={2 * ui} fill="#f59e0b" pointerEvents="none" />)}
+                {keys.map(f => {
+                  const c = propsAt(selEl, f)
+                  return <rect key={f} data-handle={`pk:${f}`} x={c.x - 6 * ui} y={c.y - 6 * ui} width={12 * ui} height={12 * ui} transform={`rotate(45 ${c.x} ${c.y})`} fill={f === frame ? '#fcd34d' : '#fff'} stroke="#f59e0b" strokeWidth={2 * ui} style={{ cursor: 'move' }}><title>{`Clave del cuadro ${f}: arrastre para cambiar el recorrido`}</title></rect>
+                })}
+              </g>
+            )
+          })()}
           {selEl && selProps && selVisible && (
             <g transform={`${ancestorTransform(selEl, project.elements, frame)} translate(${selProps.x} ${selProps.y}) rotate(${selProps.rotation})`}>
               <rect x={-selProps.w / 2} y={-selProps.h / 2} width={selProps.w} height={selProps.h} fill="none" stroke="#0ea5e9" strokeWidth={1.5 * ui} strokeDasharray={`${6 * ui} ${4 * ui}`} pointerEvents="none" />
@@ -341,6 +376,7 @@ export default function Stage(props: Props) {
         </svg>
       </div>
       <div className="absolute right-3 bottom-3 flex items-center gap-1 bg-neutral-800/90 rounded px-2 py-1 text-xs">
+        <button className={`px-1.5 rounded mr-1 ${showPath ? 'text-amber-300' : 'text-neutral-500'}`} onClick={() => setShowPath(!showPath)} title="Mostrar la trayectoria de la capa seleccionada">〰 Trayectoria</button>
         <button className="px-1 hover:text-white" onClick={() => setZoom(Math.max(0.05, scale / 1.25))}>−</button>
         <button className="w-12 hover:text-white" onClick={() => setZoom('fit')} title="Ajustar a la ventana">{Math.round(scale * 100)} %</button>
         <button className="px-1 hover:text-white" onClick={() => setZoom(Math.min(8, scale * 1.25))}>+</button>

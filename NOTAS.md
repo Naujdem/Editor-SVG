@@ -17,9 +17,12 @@ Hecho: todo lo del README. Código en `src/`:
 - Copiar/pegar, duplicar y Mis figuras llevan los grupos completos. El orden de capas se cambia entre hermanas.
 - Pendiente menor: los tiradores de tamaño/giro no aparecen en capas dentro de un grupo (se editan con los números del panel).
 
+## 27 nov 2026 — trayectoria y marcadores
+- Trayectoria punteada de la capa seleccionada con un rombo por clave de posición; arrastrar el rombo cambia esa clave sin mover el cuadro actual. Botón «Trayectoria» abajo a la derecha del lienzo. Entre claves el recorrido es recto: para una curva se agregan claves intermedias.
+- Marcadores: M (también reproduciendo) pone o quita uno en el cuadro actual; «,» y «.» saltan al marcador o clave anterior/siguiente; doble clic en el marcador lo borra.
+
 ## Ideas pendientes (en orden sugerido)
-1. Trayectoria visible del movimiento y curvas editables a mano.
+1. Recorridos curvos (curvas Bézier entre claves de posición).
 2. Transformar una forma en otra (morph) y editar nodos de los trazos.
 3. Pedirle a la IA desde dentro del editor que dibuje o anime (requiere clave de API).
-4. Marcadores sobre el audio (golpes, palabras) para cuadrar claves.
 5. Sumar a la biblioteca más dibujos de 100ciencias (genética, química, escenas de los demás temas), que hoy viven dentro de componentes interactivos.
