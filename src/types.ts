@@ -68,6 +68,8 @@ export interface El {
   parent?: string
   /** El recorrido pasa en curva suave por las claves de posición. */
   curve?: boolean
+  /** Pivote: punto desde el que gira, crece y se voltea, relativo al recuadro (−0,5…0,5; 0,0 = centro). La posición X/Y es la de este punto. */
+  pivot?: [number, number]
   flipX?: boolean
   /** Relleno degradado: del color de relleno a `c2`. */
   gradient?: { type: 'linear' | 'radial'; c2: string; angle: number }

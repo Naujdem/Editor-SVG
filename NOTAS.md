@@ -59,4 +59,6 @@ Probado de punta a punta: estilos aislados, grupo animado con edición interna, 
 
 - Espejo animable (`sx`, `sy`: 1 normal, −1 volteado): «Voltear aquí» cambia de lado en el cuadro actual (la clave anterior queda en salto) y «↻ Girando» da la vuelta en 0,4 s pasando por 0. Las casillas viejas `flipX`/`flipY` se siguen respetando.
 
+- Pivote (`pivot: [u, v]`, −0,5…0,5 del recuadro; la posición X/Y es la del pivote): giro, tamaño y espejo ocurren desde ese punto. Cuadrícula 3×3 en el panel y punto ✛ naranja arrastrable en el lienzo (imán a esquinas/bordes/centro; Alt sin imán). `setPivot` corrige la posición fija y las claves para que la capa no se mueva. Tiradores de tamaño: la esquina arrastrada sigue al puntero y el pivote queda fijo. Grupos, desagrupar, nodos y `toLocal`/`ancestorTransform` ya tienen en cuenta pivote y espejo (antes el espejo de un grupo no se consideraba). La cámara no usa pivote.
+
 ## Ideas pendientes (en orden sugerido)

@@ -1,4 +1,4 @@
-import { newElement, propsAt, setKeyframe, subtree } from './anim'
+import { centerOf, flipOf, newElement, propsAt, setKeyframe, subtree } from './anim'
 import type { AnimProp, El, Keyframe, Project } from './types'
 
 export function mapEl(p: Project, id: string, fn: (e: El) => El): Project {
@@ -101,7 +101,8 @@ export function groupEls(p: Project, ids: string[], frame: number): { project: P
     const r = (q.rotation * Math.PI) / 180
     for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const lx = (cx * q.w) / 2, ly = (cy * q.h) / 2
-      const X = q.x + lx * Math.cos(r) - ly * Math.sin(r), Y = q.y + lx * Math.sin(r) + ly * Math.cos(r)
+      const [ccx, ccy] = centerOf(e, q)
+      const X = ccx + lx * Math.cos(r) - ly * Math.sin(r), Y = ccy + lx * Math.sin(r) + ly * Math.cos(r)
       x0 = Math.min(x0, X); y0 = Math.min(y0, Y); x1 = Math.max(x1, X); y1 = Math.max(y1, Y)
     }
   }
@@ -139,8 +140,10 @@ export function ungroup(p: Project, groupId: string, frame: number): Project {
   const q = propsAt(g, frame)
   const sx = q.w / (g.ow || q.w), sy = q.h / (g.oh || q.h)
   const r = (q.rotation * Math.PI) / 180
+  const [gfx, gfy] = flipOf(g, q)
+  const [gu, gv] = g.pivot ?? [0, 0]
   const tx = (x: number, y: number) => {
-    const lx = x * sx, ly = y * sy
+    const lx = (x * sx - gu * q.w) * gfx, ly = (y * sy - gv * q.h) * gfy
     return [q.x + lx * Math.cos(r) - ly * Math.sin(r), q.y + lx * Math.sin(r) + ly * Math.cos(r)]
   }
   const els = p.elements.filter(e => e.id !== groupId).map(e => {
@@ -220,5 +223,28 @@ export function pasteAnim(p: Project, id: string, clip: AnimClip, frame: number)
       tracks[k] = [...(tracks[k] ?? []).filter(kf => kf.frame < frame || kf.frame > last), ...moved].sort((a, b) => a.frame - b.frame)
     }
     return { ...e, tracks, outFrame: Math.max(e.outFrame, Math.min(p.frames - 1, frame + Math.max(...Object.values(clip.tracks).flatMap(t => t!.map(k => k.frame))) - clip.start)) }
+  })
+}
+
+/**
+ * Cambia el pivote sin que la capa se mueva en pantalla: la posición (que es la del pivote)
+ * se corrige en el valor fijo y en cada clave de posición.
+ */
+export function setPivot(p: Project, id: string, u: number, v: number): Project {
+  return mapEl(p, id, e => {
+    const [u0, v0] = e.pivot ?? [0, 0]
+    if (u === u0 && v === v0) return e
+    const shift = (f: number | null): [number, number] => {
+      const q = f === null ? { ...e.base, sx: e.base.sx ?? 1, sy: e.base.sy ?? 1 } : propsAt(e, f)
+      const [fx, fy] = flipOf(e, q)
+      const ox = (u - u0) * q.w * fx, oy = (v - v0) * q.h * fy
+      const r = (q.rotation * Math.PI) / 180
+      return [ox * Math.cos(r) - oy * Math.sin(r), ox * Math.sin(r) + oy * Math.cos(r)]
+    }
+    const tracks = { ...e.tracks }
+    if (tracks.x) tracks.x = tracks.x.map(k => ({ ...k, value: Number(k.value) + shift(k.frame)[0] }))
+    if (tracks.y) tracks.y = tracks.y.map(k => ({ ...k, value: Number(k.value) + shift(k.frame)[1] }))
+    const [bx, by] = shift(null)
+    return { ...e, pivot: u || v ? [u, v] : undefined, tracks, base: { ...e.base, x: e.base.x + bx, y: e.base.y + by } }
   })
 }

@@ -17,6 +17,7 @@ Editor de animaciones en SVG para hacer las animaciones de los videos de NaujCie
 - **Clave automática**: mover o cambiar algo fuera del cuadro inicial crea la clave sola.
 - **Trayectoria** editable en el lienzo y **marcadores** (M) para cuadrar con el audio.
 - **Recorridos curvos**, **transformar una figura en otra**, **efectos rápidos** (aparecer, latir, rebotar, salir…) y textos que se escriben solos.
+- **Pivote** (punto de anclaje) como en DaVinci: girar, crecer y voltear desde cualquier punto.
 - **Efectos de imagen**: espejo, sombra, desenfoque animable, modos de fusión y **recortes (máscaras)** que se pueden animar para revelar.
 - **Cámara** animable para acercarse, seguir algo o girar la escena.
 - **Papel cebolla**, bucle, reproducción en tiempo real.

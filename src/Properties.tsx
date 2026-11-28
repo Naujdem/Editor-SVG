@@ -1,6 +1,6 @@
 import { createContext, useContext, useRef, useState } from 'react'
 import { EASE_BEZ, propsAt, subtree } from './anim'
-import { applyProps, changeFps, mapEl, removeTree, setDuration, toggleKey } from './edit'
+import { applyProps, changeFps, mapEl, removeTree, setDuration, setPivot, toggleKey } from './edit'
 import { MORPHABLE, morphInto } from './morph'
 import { EFFECTS, applyEffect } from './effects'
 import type { SelKey } from './Timeline'
@@ -230,6 +230,20 @@ export default function Properties(p: Props) {
           <button className="btn text-xs flex-1" disabled={!Object.keys(el.tracks).length} onClick={p.onCopyAnim} title="Ctrl+Shift+C">Copiar animación</button>
           <button className="btn text-xs flex-1" disabled={!p.onPasteAnim} onClick={p.onPasteAnim} title="Ctrl+Shift+V: desde el cuadro actual">Pegar animación</button>
         </div>
+        {!isCam && (
+          <div className="grid grid-cols-[72px_1fr] items-start gap-1">
+            <span className="text-neutral-400 text-xs pt-1" title="Punto desde el que gira, crece y se voltea">Pivote</span>
+            <div className="flex items-center gap-2">
+              <div className="grid grid-cols-3 gap-0.5 w-fit">
+                {[-0.5, 0, 0.5].flatMap(v => [-0.5, 0, 0.5].map(u => {
+                  const on = (el.pivot?.[0] ?? 0) === u && (el.pivot?.[1] ?? 0) === v
+                  return <button key={`${u}${v}`} className={`w-5 h-5 rounded-sm border ${on ? 'bg-amber-400 border-amber-300' : 'bg-neutral-800 border-neutral-600 hover:bg-neutral-600'}`} title={u === 0 && v === 0 ? 'Centro' : 'Esquina o borde'} onClick={() => commit(setPivot(project, el.id, u, v))} />
+                }))}
+              </div>
+              <span className="text-[10px] text-neutral-500 leading-tight">También puede arrastrar el punto naranja ✛ en el lienzo.</span>
+            </div>
+          </div>
+        )}
         <label className="text-xs flex items-center gap-1" title="Con 3 o más claves de posición, el movimiento pasa en curva suave por ellas en lugar de ir en línea recta">
           <input type="checkbox" checked={!!el.curve} onChange={e => setEl(x => ({ ...x, curve: e.target.checked }))} />Recorrido curvo (pasa suave por las claves)
         </label>

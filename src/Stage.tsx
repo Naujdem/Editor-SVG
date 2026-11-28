@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ancestorTransform, ancestors, cameraOf, cameraTransform, elementSVG, newElement, propsAt, setKeyframe, toLocal } from './anim'
-import { applyProps, mapEl } from './edit'
+import { ancestorTransform, ancestors, cameraOf, cameraTransform, centerOf, elementSVG, flipOf, newElement, ownTransform, propsAt, setKeyframe, toLocal } from './anim'
+import { applyProps, mapEl, setPivot } from './edit'
 import type { El, Project } from './types'
 
 export type Tool = 'select' | 'rect' | 'ellipse' | 'polygon' | 'line' | 'arrow' | 'pen' | 'text'
@@ -27,7 +27,8 @@ interface Props {
 type Drag =
   | { kind: 'move'; items: { id: string; dx: number; dy: number }[]; started?: boolean }
   | { kind: 'band'; x0: number; y0: number; add: string[] }
-  | { kind: 'resize'; id: string; started?: boolean }
+  | { kind: 'resize'; id: string; cx: number; cy: number; started?: boolean }
+  | { kind: 'pivot'; id: string; started?: boolean }
   | { kind: 'pathkey'; id: string; f: number; started?: boolean }
   | { kind: 'node'; id: string; i: number; started?: boolean }
   | { kind: 'rotate'; id: string; started?: boolean }
@@ -184,7 +185,9 @@ export default function Stage(props: Props) {
       return
     }
     if (handle && selEl) {
-      drag.current = { kind: handle === 'rot' ? 'rotate' : 'resize', id: selEl.id }
+      if (handle === 'pivot') { drag.current = { kind: 'pivot', id: selEl.id }; return }
+      const [, hx, hy] = handle.split(':').map(Number)
+      drag.current = handle === 'rot' ? { kind: 'rotate', id: selEl.id } : { kind: 'resize', id: selEl.id, cx: hx || 1, cy: hy || 1 }
       return
     }
     if (tool === 'select') {
@@ -269,15 +272,36 @@ export default function Stage(props: Props) {
       live(np)
       return
     }
+    if (d.kind === 'pivot') {
+      const el = p.elements.find(q => q.id === d.id)
+      if (!el) return
+      if (!d.started) { checkpoint(); d.started = true }
+      const c = propsAt(el, frame)
+      let [lx, ly] = toLocal(el, p.elements, frame, x, y)
+      const [ccx, ccy] = centerOf(el, c)
+      lx -= ccx; ly -= ccy
+      const r = (-c.rotation * Math.PI) / 180
+      ;[lx, ly] = [lx * Math.cos(r) - ly * Math.sin(r), lx * Math.sin(r) + ly * Math.cos(r)]
+      const [pfx, pfy] = flipOf(el, c)
+      let u = lx / pfx / c.w, v = ly / pfy / c.h
+      // Se pega a las esquinas, bordes y centro (como en DaVinci); Alt para soltarlo libre
+      if (!e.altKey) { const snap = (t: number) => (Math.abs(t * 2 - Math.round(t * 2)) < 0.08 ? Math.round(t * 2) / 2 : t); u = snap(u); v = snap(v) }
+      u = Math.round(Math.max(-2, Math.min(2, u)) * 1000) / 1000; v = Math.round(Math.max(-2, Math.min(2, v)) * 1000) / 1000
+      live(setPivot(p, d.id, u, v))
+      return
+    }
     if (d.kind === 'node') {
       const el = p.elements.find(q => q.id === d.id)
       if (!el) return
       if (!d.started) { checkpoint(); d.started = true }
       const c = propsAt(el, frame)
       let [lx, ly] = toLocal(el, p.elements, frame, x, y)
-      lx -= c.x; ly -= c.y
+      const [ccx, ccy] = centerOf(el, c)
+      lx -= ccx; ly -= ccy
       const r = (-c.rotation * Math.PI) / 180
       ;[lx, ly] = [lx * Math.cos(r) - ly * Math.sin(r), lx * Math.sin(r) + ly * Math.cos(r)]
+      const [nfx, nfy] = flipOf(el, c)
+      lx /= nfx; ly /= nfy
       lx /= c.w / (el.ow || c.w); ly /= c.h / (el.oh || c.h)
       const nd = setNode(c.d ?? el.d ?? '', d.i, lx, ly)
       // Si la forma está animada, el cambio queda como clave en este cuadro
@@ -311,9 +335,17 @@ export default function Stage(props: Props) {
       live(applyProps(p, d.id, { rotation: Math.round(a * 10) / 10 }, frame, autoKey))
     } else if (d.kind === 'resize') {
       const r = (-cur.rotation * Math.PI) / 180
-      const lx = (x - cur.x) * Math.cos(r) - (y - cur.y) * Math.sin(r)
-      const ly = (x - cur.x) * Math.sin(r) + (y - cur.y) * Math.cos(r)
-      let w = Math.max(2, Math.abs(lx) * 2), h = Math.max(2, Math.abs(ly) * 2)
+      const [rfx, rfy] = flipOf(el, cur)
+      // Distancia al pivote, en el sentido del recuadro (sin giro ni espejo)
+      const lx = ((x - cur.x) * Math.cos(r) - (y - cur.y) * Math.sin(r)) / rfx
+      const ly = ((x - cur.x) * Math.sin(r) + (y - cur.y) * Math.cos(r)) / rfy
+      const [pu, pv] = el.type === 'camera' ? [0, 0] : el.pivot ?? [0, 0]
+      // La esquina arrastrada queda bajo el puntero; el pivote no se mueve
+      const size = (l: number, corner: number, piv: number, curV: number) => {
+        const k = corner / 2 - piv
+        return Math.abs(k) < 0.05 ? curV : Math.max(2, l / k)
+      }
+      let w = size(lx, d.cx, pu, cur.w), h = size(ly, d.cy, pv, cur.h)
       if (el.type === 'camera') { h = w * (project.height / project.width) }
       else if (e.shiftKey || el.type === 'svg' || el.type === 'text' || el.type === 'path') {
         // proporcional (Shift para deformar en dibujos e importados)
@@ -348,7 +380,7 @@ export default function Stage(props: Props) {
     if (d.kind === 'node' && d.started) {
       // Reajustar el recuadro a la nueva forma (si la forma no está animada)
       const el = p.elements.find(q => q.id === d.id)
-      if (el && el.d && !el.tracks.d?.length) {
+      if (el && el.d && !el.tracks.d?.length && !el.pivot) {
         const tmp = document.createElementNS('http://www.w3.org/2000/svg', 'path')
         tmp.setAttribute('d', el.d)
         svgRef.current!.appendChild(tmp)
@@ -456,7 +488,7 @@ export default function Stage(props: Props) {
             if (!o || !o.visible || frame < o.inFrame || frame > o.outFrame) return null
             const c = propsAt(o, frame)
             return (
-              <g key={id} transform={`${ancestorTransform(o, project.elements, frame)} translate(${c.x} ${c.y}) rotate(${c.rotation})`} pointerEvents="none">
+              <g key={id} transform={`${ancestorTransform(o, project.elements, frame)} ${ownTransform(o, c)}`} pointerEvents="none">
                 <rect x={-c.w / 2} y={-c.h / 2} width={c.w} height={c.h} fill="none" stroke="#0ea5e9" strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeDasharray="6 4" />
               </g>
             )
@@ -484,7 +516,7 @@ export default function Stage(props: Props) {
             const sx = selProps.w / (selEl.ow || selProps.w), sy = selProps.h / (selEl.oh || selProps.h)
             const ui = 1 / (scale * camScale * groupScale(selEl))
             return (
-              <g transform={`${ancestorTransform(selEl, project.elements, frame)} translate(${selProps.x} ${selProps.y}) rotate(${selProps.rotation})`}>
+              <g transform={`${ancestorTransform(selEl, project.elements, frame)} ${ownTransform(selEl, selProps)}`}>
                 {pts.map(([px, py], i) => (
                   <circle key={i} data-handle={`nd:${i}`} cx={px * sx} cy={py * sy} r={(pts.length > 120 ? 3.5 : 5) * ui} fill="#fff" stroke="#a855f7" strokeWidth={1.5 * ui} style={{ cursor: 'move' }} />
                 ))}
@@ -495,14 +527,24 @@ export default function Stage(props: Props) {
             // Dentro de grupos escalados, los controles se compensan para verse del mismo tamaño
             const u = ui / groupScale(selEl)
             return (
-              <g transform={`${ancestorTransform(selEl, project.elements, frame)} translate(${selProps.x} ${selProps.y}) rotate(${selProps.rotation})`}>
+              <g transform={`${ancestorTransform(selEl, project.elements, frame)} ${ownTransform(selEl, selProps)}`}>
                 <rect x={-selProps.w / 2} y={-selProps.h / 2} width={selProps.w} height={selProps.h} fill="none" stroke="#0ea5e9" strokeWidth={1.5 * u} strokeDasharray={`${6 * u} ${4 * u}`} pointerEvents="none" />
                 {!selEl.locked && selection.length <= 1 && (
                   <>
                     <line x1={0} y1={-selProps.h / 2} x2={0} y2={-selProps.h / 2 - 28 * u} stroke="#0ea5e9" strokeWidth={1.5 * u} pointerEvents="none" />
                     <circle data-handle="rot" cx={0} cy={-selProps.h / 2 - 28 * u} r={7 * u} fill="#fff" stroke="#0ea5e9" strokeWidth={2 * u} style={{ cursor: 'grab' }} />
+                    {selEl.type !== 'camera' && (() => {
+                      const [pu, pv] = selEl.pivot ?? [0, 0]
+                      const px = pu * selProps.w, py = pv * selProps.h
+                      return (
+                        <g>
+                          <circle cx={px} cy={py} r={9 * u} fill="#f59e0b33" stroke="#f59e0b" strokeWidth={2 * u} data-handle="pivot" style={{ cursor: 'move' }}><title>Pivote: arrástrelo para cambiar desde dónde gira, crece y se voltea (Alt: sin imán)</title></circle>
+                          <path d={`M${px - 14 * u} ${py}H${px + 14 * u}M${px} ${py - 14 * u}V${py + 14 * u}`} stroke="#f59e0b" strokeWidth={2 * u} pointerEvents="none" />
+                        </g>
+                      )
+                    })()}
                     {[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => (
-                      <rect key={`${sx}${sy}`} data-handle="size" x={(sx * selProps.w) / 2 - 6 * u} y={(sy * selProps.h) / 2 - 6 * u} width={12 * u} height={12 * u} fill="#fff" stroke="#0ea5e9" strokeWidth={2 * u} style={{ cursor: 'nwse-resize' }} />
+                      <rect key={`${sx}${sy}`} data-handle={`size:${sx}:${sy}`} x={(sx * selProps.w) / 2 - 6 * u} y={(sy * selProps.h) / 2 - 6 * u} width={12 * u} height={12 * u} fill="#fff" stroke="#0ea5e9" strokeWidth={2 * u} style={{ cursor: 'nwse-resize' }} />
                     ))}
                   </>
                 )}

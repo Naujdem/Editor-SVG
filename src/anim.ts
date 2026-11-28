@@ -235,12 +235,14 @@ export function elementSVG(el: El, frame: number, all: El[] = [], asMaskShape = 
   // Espejo: el valor animable (sx, sy) y el antiguo interruptor (flipX, flipY) se combinan
   const fx0 = Number(p.sx ?? 1) * (el.flipX ? -1 : 1), fy0 = Number(p.sy ?? 1) * (el.flipY ? -1 : 1)
   const flip = fx0 !== 1 || fy0 !== 1 ? ` scale(${Math.abs(fx0) < 0.02 ? 0.02 * Math.sign(fx0 || 1) : fx0} ${Math.abs(fy0) < 0.02 ? 0.02 * Math.sign(fy0 || 1) : fy0})` : ''
+  const [pu, pv] = el.type === 'camera' ? [0, 0] : el.pivot ?? [0, 0]
+  const piv = pu || pv ? ` translate(${-pu * p.w} ${-pv * p.h})` : ''
   const fx: string[] = []
   const blur = Number(p.blur ?? 0)
   if (blur > 0) fx.push(`blur(${blur}px)`)
   if (el.shadow) fx.push(`drop-shadow(${Math.max(4, p.w / 40)}px ${Math.max(4, p.h / 40)}px ${Math.max(6, p.w / 25)}px rgba(0,0,0,.35))`)
   const style = [fx.length ? `filter:${fx.join(' ')}` : '', el.blend && el.blend !== 'normal' ? `mix-blend-mode:${el.blend}` : ''].filter(Boolean).join(';')
-  const out = `<g data-id="${el.id}" transform="translate(${p.x} ${p.y}) rotate(${p.rotation})${flip}" opacity="${p.opacity}"${style ? ` style="${style}"` : ''}>${gradDef}${body}</g>`
+  const out = `<g data-id="${el.id}" transform="translate(${p.x} ${p.y}) rotate(${p.rotation})${flip}${piv}" opacity="${p.opacity}"${style ? ` style="${style}"` : ''}>${gradDef}${body}</g>`
   if (!el.maskId || asMaskShape) return out
   // Recorte: la forma de la otra capa (en el mismo espacio) decide qué se ve
   const m = all.find(e => e.id === el.maskId)
@@ -323,6 +325,9 @@ export function toLocal(el: El, all: El[], frame: number, x: number, y: number):
     let dx = x - p.x, dy = y - p.y
     const r = (-p.rotation * Math.PI) / 180
     ;[dx, dy] = [dx * Math.cos(r) - dy * Math.sin(r), dx * Math.sin(r) + dy * Math.cos(r)]
+    const [fx, fy] = flipOf(g, p)
+    const [pu, pv] = g.pivot ?? [0, 0]
+    dx = dx / fx + pu * p.w; dy = dy / fy + pv * p.h
     x = dx / (p.w / (g.ow || p.w)); y = dy / (p.h / (g.oh || p.h))
   }
   return [x, y]
@@ -332,7 +337,9 @@ export function toLocal(el: El, all: El[], frame: number, x: number, y: number):
 export function ancestorTransform(el: El, all: El[], frame: number): string {
   return ancestors(el, all).map(g => {
     const p = propsAt(g, frame)
-    return `translate(${p.x} ${p.y}) rotate(${p.rotation}) scale(${p.w / (g.ow || p.w)} ${p.h / (g.oh || p.h)})`
+    const [fx, fy] = flipOf(g, p)
+    const [pu, pv] = g.pivot ?? [0, 0]
+    return `translate(${p.x} ${p.y}) rotate(${p.rotation}) scale(${fx} ${fy}) translate(${-pu * p.w} ${-pv * p.h}) scale(${p.w / (g.ow || p.w)} ${p.h / (g.oh || p.h)})`
   }).join(' ')
 }
 
@@ -352,3 +359,26 @@ export function cloneTree(id: string, all: El[]): El[] {
 }
 
 export const depth = (el: El, all: El[]) => ancestors(el, all).length
+
+/** Espejo efectivo de una capa en un cuadro (signo y cuánto, sin dejar que llegue a 0). */
+export function flipOf(el: El, p: Base): [number, number] {
+  const clamp = (v: number) => (Math.abs(v) < 0.02 ? 0.02 * Math.sign(v || 1) : v)
+  return [clamp(Number(p.sx ?? 1) * (el.flipX ? -1 : 1)), clamp(Number(p.sy ?? 1) * (el.flipY ? -1 : 1))]
+}
+
+/** Centro del recuadro de la capa (en el espacio de su grupo), teniendo en cuenta el pivote. */
+export function centerOf(el: El, p: Base): [number, number] {
+  const [pu, pv] = el.pivot ?? [0, 0]
+  if (!pu && !pv) return [p.x, p.y]
+  const [fx, fy] = flipOf(el, p)
+  const ox = -pu * p.w * fx, oy = -pv * p.h * fy
+  const r = (p.rotation * Math.PI) / 180
+  return [p.x + ox * Math.cos(r) - oy * Math.sin(r), p.y + ox * Math.sin(r) + oy * Math.cos(r)]
+}
+
+/** Transformación propia de la capa (sin el tamaño), para dibujar su recuadro o sus controles. */
+export function ownTransform(el: El, p: Base): string {
+  const [fx, fy] = flipOf(el, p)
+  const [pu, pv] = el.type === 'camera' ? [0, 0] : el.pivot ?? [0, 0]
+  return `translate(${p.x} ${p.y}) rotate(${p.rotation}) scale(${fx} ${fy}) translate(${-pu * p.w} ${-pv * p.h})`
+}
