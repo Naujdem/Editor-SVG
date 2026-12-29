@@ -69,7 +69,7 @@ Probado de punta a punta: estilos aislados, grupo animado con edición interna, 
 - Texto completo (`TextBox` en Properties, `fonts.ts`): fuentes del sistema y de Google Fonts (se cargan con <link> y se meten como data: en cada cuadro exportado y en el HTML, porque un SVG dibujado como imagen no descarga fuentes), tamaño, color, grosor, negrita, cursiva, subrayado, alineación, espacio entre letras y entre líneas. El texto se mide con la fuente real (canvas measureText). Sin internet, las fuentes de Google caen a la de respaldo. No se pudo probar Google Fonts desde el entorno de pruebas (sin acceso a esa red).
 
 ## 29 dic 2026 — dibujar a partir de una foto
-- Cambia la decisión del 27 nov: ahora sí hay IA, solo al oprimir «✨ Dibujar foto». `ia.ts`, `IaDialog.tsx`, función `supabase/functions/ia-dibujo` (Gemini; se crea en el Supabase de SimulaPro, sin «Verify JWT», con el secreto `EDITOR_CLAVE`).
+- Cambia la decisión del 27 nov: ahora sí hay IA, solo al oprimir «✨ Dibujar foto». `ia.ts`, `IaDialog.tsx`, función `supabase/functions/ia-dibujo` (Gemini y de respaldo OpenRouter; se crea en el Supabase de Biotaxo dex, sin «Verify JWT», con el secreto `EDITOR_CLAVE`).
 - La respuesta se convierte en capas de trazo (M L C Q Z) editables con nodos. Mientras se revisa (`project.propuesta`) la foto queda tenue y bloqueada; al aceptar se oculta y las figuras se agrupan.
 
 ## Ideas pendientes (en orden sugerido)

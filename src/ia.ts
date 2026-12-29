@@ -8,8 +8,10 @@ export type Detalle = 'simple' | 'medio' | 'detallado'
 export interface Figura { nombre?: string; d?: string; relleno?: string; borde?: string; grosor?: number }
 
 const KEY = 'editor-animaciones:ia'
+/** La función vive en el Supabase de Biotaxo dex. */
+const URL_FUNCION = 'https://amybwsnzxmfdvaomkopm.supabase.co/functions/v1/ia-dibujo'
 export function leerAjustes(): Ajustes {
-  try { return { url: '', clave: '', ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { return { url: '', clave: '' } }
+  try { return { url: URL_FUNCION, clave: '', ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { return { url: URL_FUNCION, clave: '' } }
 }
 export function guardarAjustes(a: Ajustes) {
   try { localStorage.setItem(KEY, JSON.stringify(a)) } catch { /* sin almacenamiento */ }
