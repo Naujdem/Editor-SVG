@@ -8,6 +8,7 @@ Editor de animaciones en SVG para hacer las animaciones de los videos de NaujCie
 - **Dibujar**: rectángulo, elipse, polígono/estrella, línea, flecha, lápiz libre y texto.
 - **Biblioteca** con 102 figuras y 1421 escenas de las lecciones de 100ciencias (buscar, clic o arrastrar) y «Mis figuras» para reutilizar capas propias.
 - **Imágenes y fotos** (PNG, JPG) como capas animables: botón, arrastrar o Ctrl+V.
+- **Dibujar a partir de una foto** (✨): la IA propone figuras encima de la foto, se corrigen con los nodos y se aceptan. Solo usa IA al pedirlo; la clave queda en Supabase (ver `supabase/functions/ia-dibujo`).
 - **Importar SVG** (archivo, pegar código o Ctrl+V sobre el editor), con opción de **separar cada grupo en su propia capa**. Incluye una instrucción lista para pedirle el dibujo a una IA.
 - **Línea de tiempo por cuadros**: fotogramas clave (rombos) por elemento y por propiedad, arrastrables; curvas lineal, acelera, frena, suave y salto; cuadro de entrada y salida de cada capa.
 - Propiedades animables: posición, tamaño, rotación, opacidad, colores de relleno y borde, grosor y **«dibujado»** (el contorno se va trazando).

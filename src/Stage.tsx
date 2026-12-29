@@ -94,6 +94,9 @@ export default function Stage(props: Props) {
   const [showPath, setShowPath] = useState(true)
   const [camView, setCamView] = useState(false)
   const [nodeEdit, setNodeEdit] = useState(false)
+  // Al revisar un dibujo de la IA los nodos quedan a la vista
+  const revisando = !!project.propuesta
+  useEffect(() => { setNodeEdit(revisando) }, [revisando])
   const [showRef, setShowRef] = useState(true)
   const videoRef = useRef<HTMLVideoElement>(null)
   const refOn = !!props.refVideo && showRef
@@ -529,7 +532,8 @@ export default function Stage(props: Props) {
             return (
               <g transform={`${ancestorTransform(selEl, project.elements, frame)} ${ownTransform(selEl, selProps)}`}>
                 <rect x={-selProps.w / 2} y={-selProps.h / 2} width={selProps.w} height={selProps.h} fill="none" stroke="#0ea5e9" strokeWidth={1.5 * u} strokeDasharray={`${6 * u} ${4 * u}`} pointerEvents="none" />
-                {!selEl.locked && selection.length <= 1 && (
+                {/* Con los nodos a la vista se quitan los tiradores para que no los tapen */}
+                {!selEl.locked && selection.length <= 1 && !(nodeEdit && selEl.type === 'path') && (
                   <>
                     <line x1={0} y1={-selProps.h / 2} x2={0} y2={-selProps.h / 2 - 28 * u} stroke="#0ea5e9" strokeWidth={1.5 * u} pointerEvents="none" />
                     <circle data-handle="rot" cx={0} cy={-selProps.h / 2 - 28 * u} r={7 * u} fill="#fff" stroke="#0ea5e9" strokeWidth={2 * u} style={{ cursor: 'grab' }} />

@@ -119,4 +119,6 @@ export interface Project {
   audio: AudioClip | null
   /** Marcadores en la línea de tiempo (cuadros), p. ej. golpes o palabras del audio. */
   markers?: number[]
+  /** Dibujo propuesto por la IA que está en revisión. */
+  propuesta?: { ids: string[]; foto: string; opacidad: number; bloqueada: boolean }
 }
