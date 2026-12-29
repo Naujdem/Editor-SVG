@@ -4,6 +4,8 @@ import { copyAnim, setDuration, deleteKeys, groupEls, mapEl, pasteAnim, removeTr
 import { exportFramePng, exportHtml, exportMp4, exportPngSequence } from './exporter'
 import { buildPrompt, extractSvg, importSvg, type PromptOpts } from './importSvg'
 import { loadProjectFonts } from './fonts'
+import IaDialog from './IaDialog'
+import { aceptarPropuesta, descartarPropuesta, figurasACapas, ponerPropuesta, type Figura as FiguraIa } from './ia'
 import Library, { MIME, type Figura } from './Library'
 import Properties from './Properties'
 import Stage, { type Tool } from './Stage'
@@ -63,7 +65,7 @@ export default function App() {
   const [style, setStyle] = useState({ fill: '#38bdf8', stroke: '#0f172a', strokeWidth: 4 })
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null)
   const [peaks, setPeaks] = useState<Float32Array | null>(null)
-  const [dialog, setDialog] = useState<null | 'new' | 'svg' | 'export'>(() => (loadLocal() ? null : 'new'))
+  const [dialog, setDialog] = useState<null | 'new' | 'svg' | 'export' | 'ia'>(() => (loadLocal() ? null : 'new'))
   const [toast, setToast] = useState<string | null>(null)
   const [panel, setPanel] = useState<'props' | 'lib'>('props')
   const [noText, setNoText] = useState(false)
@@ -284,6 +286,33 @@ export default function App() {
     } catch { say('No se pudo abrir esa imagen.') } finally { URL.revokeObjectURL(url) }
   }
 
+  // --- Dibujo propuesto por la IA ---
+  const ponerFiguras = (fotoId: string, figuras: FiguraIa[]): string | null => {
+    const p = projRef.current
+    const foto = p?.elements.find(e => e.id === fotoId)
+    if (!p || !foto) return 'La foto ya no está en el lienzo.'
+    const capas = figurasACapas(p, foto, figuras, frameRef.current)
+    if (!capas.length) return 'La respuesta no traía figuras que se pudieran dibujar. Pruebe otra vez.'
+    commit(ponerPropuesta(p, fotoId, capas))
+    setSelected(capas[capas.length - 1].id); setTool('select'); setDialog(null)
+    return null
+  }
+  const aceptarIa = () => {
+    const p = projRef.current
+    if (!p) return
+    const r = aceptarPropuesta(p, frameRef.current)
+    commit(r.project); setSelected(r.grupo)
+    say('Dibujo aceptado. La foto quedó oculta (👁 en la línea de tiempo para verla).')
+  }
+  const descartarIa = (otra: boolean) => {
+    const p = projRef.current
+    if (!p?.propuesta) return
+    const foto = p.propuesta.foto
+    commit(descartarPropuesta(p))
+    setSelected(foto)
+    if (otra) setDialog('ia')
+  }
+
   const addFigura = (f: Figura, split: boolean, at?: [number, number]) =>
     doImport(noText ? f.svg.replace(/<text[\s\S]*?<\/text>/g, '') : f.svg, split, f.nombre, f.grupo === 'Laboratorio' ? 0.3 : 0.6, at)
 
@@ -471,6 +500,7 @@ export default function App() {
           🖼 Imagen
           <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) addImage(f, f.name.replace(/\.[^.]+$/, '')); e.target.value = '' }} />
         </label>
+        <button className="btn" title="La IA propone un dibujo a partir de una foto; usted lo corrige con los nodos" disabled={!!project.propuesta} onClick={() => { setPlaying(false); setDialog('ia') }}>✨ Dibujar foto</button>
         <button className="btn" title="Agrega una cámara para acercarse, seguir algo o girar la escena" onClick={() => {
           const cam = project.elements.find(e => e.type === 'camera')
           if (cam) { setSelected(cam.id); return }
@@ -496,6 +526,15 @@ export default function App() {
         <button className="btn btn-primary" onClick={() => { setPlaying(false); setDialog('export') }}>Exportar…</button>
         <input ref={fileInput} type="file" className="hidden" accept=".json,.svg,audio/*,video/*,image/*" onChange={e => { const f = e.target.files?.[0]; if (f) openFile(f); e.target.value = '' }} />
       </div>
+
+      {project.propuesta && (
+        <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 bg-purple-950/60 border-b border-purple-800 text-xs">
+          <span className="flex-1">✨ <b>Propuesta de la IA.</b> Toque una figura y arrastre sus nodos. Supr borra las que sobren.</span>
+          <button className="btn btn-primary" onClick={aceptarIa}>✓ Aceptar</button>
+          <button className="btn" onClick={() => descartarIa(true)}>↻ Pedir otra</button>
+          <button className="btn" onClick={() => descartarIa(false)}>✕ Descartar</button>
+        </div>
+      )}
 
       <div className="flex-1 flex min-h-0">
         {/* Herramientas */}
@@ -544,6 +583,11 @@ export default function App() {
         putAudio(null).catch(() => {}); setAudioBlob(null)
       }} />}
       {dialog === 'svg' && <SvgDialog onCancel={() => setDialog(null)} onImport={(t, split) => { if (doImport(t, split)) setDialog(null) }} />}
+      {dialog === 'ia' && (
+        <Modal title="Dibujar a partir de una foto" onClose={() => setDialog(null)}>
+          <IaDialog foto={sel} onFile={file => addImage(file, file.name.replace(/\.[^.]+$/, ''))} onFiguras={ponerFiguras} />
+        </Modal>
+      )}
       {dialog === 'export' && <ExportDialog project={project} frame={frame} audio={audioBlob} onClose={() => setDialog(null)} />}
 
       {toast && <div className="fixed bottom-80 left-1/2 -translate-x-1/2 bg-neutral-800 border border-neutral-600 rounded px-3 py-2 shadow-xl z-50">{toast}</div>}
